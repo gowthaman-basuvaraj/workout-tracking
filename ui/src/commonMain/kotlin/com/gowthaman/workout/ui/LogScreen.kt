@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -26,6 +25,9 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -42,7 +44,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -154,7 +155,7 @@ fun LogScreen(
             .fillMaxSize()
             .imePadding()
     ) {
-        LogTopBar(date = date, onDone = leave)
+        LogTopBar(kind = kind, date = date, onDone = leave)
         HorizontalDivider()
 
         Column(
@@ -276,47 +277,25 @@ fun LogScreen(
  */
 @Composable
 private fun KindBar(order: List<Kind>, selected: Kind, onSelect: (Kind) -> Unit) {
-    Surface(
-        tonalElevation = 2.dp,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+    NavigationBar(
+        // Zero insets, not the default. Root's scaffold has already consumed the
+        // navigation bar inset, and applying it twice leaves a band of dead bar under
+        // the items -- the same mistake the old hand-rolled version had to avoid.
+        windowInsets = WindowInsets(0, 0, 0, 0),
     ) {
-        Row(
-            // No navigationBarsPadding here: Root's scaffold has already consumed that
-            // inset, and applying it twice leaves a band of dead bar under the buttons.
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            order.forEach { kind ->
-                val isSelected = kind == selected
-                Surface(
-                    onClick = { onSelect(kind) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer
-                    else Color.Transparent,
-                    contentColor = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            kind.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
+        order.forEach { kind ->
+            NavigationBarItem(
+                selected = kind == selected,
+                onClick = { onSelect(kind) },
+                icon = { Icon(kind.glyph, contentDescription = null) },
+                label = { Text(kind.label, maxLines = 1) },
+            )
         }
     }
 }
 
 @Composable
-private fun LogTopBar(date: LocalDate, onDone: () -> Unit) {
+private fun LogTopBar(kind: Kind, date: LocalDate, onDone: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -326,7 +305,9 @@ private fun LogTopBar(date: LocalDate, onDone: () -> Unit) {
         SmallIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onDone)
         Spacer(Modifier.width(6.dp))
         Column(Modifier.weight(1f)) {
-            Text("Log workout", style = MaterialTheme.typography.titleMedium)
+            // "Log workout" was wrong four times out of five -- a bowl of rice is not
+            // a workout, and neither is a night's sleep. The title follows the bar.
+            Text("Log ${kind.label.lowercase()}", style = MaterialTheme.typography.titleMedium)
             Text(
                 date.fullLabel(),
                 style = MaterialTheme.typography.labelSmall,
