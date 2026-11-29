@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -111,8 +112,14 @@ fun LogScreen(
     val lockedKind = remember(initialExercise, catalog) {
         catalog.firstOrNull { catalogKey(it.name) == catalogKey(initialExercise) }?.kind
     }
-    var kind by remember { mutableStateOf(lockedKind ?: initialKind) }
-    var exercise by remember { mutableStateOf(initialExercise) }
+    // Saveable, not remembered. The activity is recreated on a rotation or a
+    // dark-mode toggle, and these used to fall back to whatever the navigation
+    // argument said -- so turning the phone sent you back to Strength with the name
+    // you had typed gone.
+    var kind by rememberSaveable(stateSaver = KindSaver) {
+        mutableStateOf(lockedKind ?: initialKind)
+    }
+    var exercise by rememberSaveable { mutableStateOf(initialExercise) }
 
     val kindOrder by vm.kindOrder.collectAsStateWithLifecycle()
     val toast = rememberToaster()
@@ -382,10 +389,10 @@ private fun StrengthForm(
         history.firstOrNull { it.date == date }?.sets.orEmpty()
     }
 
-    var reps by remember(exercise) { mutableStateOf("") }
-    var weight by remember(exercise) { mutableStateOf("") }
-    var bodyweight by remember(exercise) { mutableStateOf(false) }
-    var notes by remember(exercise) { mutableStateOf("") }
+    var reps by rememberSaveable(exercise) { mutableStateOf("") }
+    var weight by rememberSaveable(exercise) { mutableStateOf("") }
+    var bodyweight by rememberSaveable(exercise) { mutableStateOf(false) }
+    var notes by rememberSaveable(exercise) { mutableStateOf("") }
 
     // Seed the form once per exercise — from the set just logged today if there is one,
     // otherwise from the suggestion — so the common case is "tap Add set" and nothing else.
@@ -643,10 +650,10 @@ private fun CardioForm(
         Overload.forCardio(history, settings, date)
     }
 
-    var minutes by remember(activity) { mutableStateOf("") }
-    var seconds by remember(activity) { mutableStateOf("") }
-    var distance by remember(activity) { mutableStateOf("") }
-    var notes by remember(activity) { mutableStateOf("") }
+    var minutes by rememberSaveable(activity) { mutableStateOf("") }
+    var seconds by rememberSaveable(activity) { mutableStateOf("") }
+    var distance by rememberSaveable(activity) { mutableStateOf("") }
+    var notes by rememberSaveable(activity) { mutableStateOf("") }
 
     androidx.compose.runtime.LaunchedEffect(activity) {
         advice.target?.let { target ->
@@ -741,9 +748,12 @@ private fun CardioForm(
 
 @Composable
 private fun Stopwatch(onStop: (Int) -> Unit) {
-    var running by remember { mutableStateOf(false) }
-    var startedAt by remember { mutableStateOf(0L) }
-    var accumulated by remember { mutableIntStateOf(0) }
+    // A rest timer that resets because the phone was turned is the one piece of
+    // state here that genuinely cannot be retyped. `now` is left remembered on
+    // purpose -- it is re-read from the clock on the next tick anyway.
+    var running by rememberSaveable { mutableStateOf(false) }
+    var startedAt by rememberSaveable { mutableStateOf(0L) }
+    var accumulated by rememberSaveable { mutableIntStateOf(0) }
     var now by remember { mutableStateOf(0L) }
 
     // Elapsed time is read off the wall clock rather than counted in ticks, so pausing,
@@ -875,7 +885,7 @@ private fun SleepForm(
     var quality by remember(date, existing) {
         mutableStateOf(existing?.quality ?: SleepQuality.DEFAULT)
     }
-    var notes by remember(date, existing) { mutableStateOf(existing?.notes.orEmpty()) }
+    var notes by rememberSaveable(date, existing) { mutableStateOf(existing?.notes.orEmpty()) }
 
     SectionCard(title = "the night before ${date.relativeLabel().lowercase()}") {
         Text(
@@ -1009,7 +1019,7 @@ private fun StressForm(
     var weight by remember(label, known) {
         mutableStateOf(known?.weight ?: StressWeight.DEFAULT)
     }
-    var notes by remember(label) { mutableStateOf("") }
+    var notes by rememberSaveable(label) { mutableStateOf("") }
 
     SectionCard(title = "which way") {
         ChipFlow {
@@ -1122,11 +1132,17 @@ private fun FoodForm(
     }
 
     // Seeded from how this item was last logged — the whole point of the catalog.
-    var purpose by remember(item, known) { mutableStateOf(known?.purpose ?: Purpose.DEFAULT) }
-    var scale by remember(item, known) { mutableStateOf(known?.scale ?: FoodScale.DEFAULT) }
-    var tags by remember(item, known) { mutableStateOf(known?.tags ?: emptySet()) }
-    var qty by remember(item) { mutableStateOf("1") }
-    var notes by remember(item) { mutableStateOf("") }
+    var purpose by rememberSaveable(item, known, stateSaver = PurposeSaver) {
+        mutableStateOf(known?.purpose ?: Purpose.DEFAULT)
+    }
+    var scale by rememberSaveable(item, known, stateSaver = FoodScaleSaver) {
+        mutableStateOf(known?.scale ?: FoodScale.DEFAULT)
+    }
+    var tags by rememberSaveable(item, known, stateSaver = FoodTagsSaver) {
+        mutableStateOf(known?.tags ?: emptySet())
+    }
+    var qty by rememberSaveable(item) { mutableStateOf("1") }
+    var notes by rememberSaveable(item) { mutableStateOf("") }
 
     ItemRecap(item = item, allFood = allFood, date = date)
 

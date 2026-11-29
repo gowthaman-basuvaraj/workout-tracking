@@ -429,6 +429,10 @@ cli/      desktop
   Main.kt            commands, matching, help
 ```
 
+`docs/screenshots/` holds a reference capture of every screen, refreshed with
+`./tools/snapshots.sh`. They are committed so a UI change shows up as a diff;
+see `CLAUDE.md`.
+
 `docs/release-keys.md` covers the release signing material: what the key is,
 how much losing it would actually cost, and how to get it back.
 

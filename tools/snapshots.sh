@@ -1,0 +1,237 @@
+#!/usr/bin/env bash
+#
+# Refreshes the reference screenshots in docs/screenshots.
+#
+# Run this whenever the UI changes. The images are committed, so the diff is the
+# review: if a screen moved and you did not mean it to, it shows up there.
+#
+#   ./tools/snapshots.sh
+#
+# Needs one connected device or emulator and nothing else; it builds the debug
+# APK itself.
+#
+# Four things make the output stable enough to diff, which was the whole problem:
+# before any of this, two runs a minute apart produced seven different files.
+#
+#   - The screen is forced to a fixed size and density, so layout cannot drift
+#     with whatever the device happens to be set to.
+#   - The status bar is cropped off. It is the only part of the capture that
+#     changes on its own, and it is not the app's UI anyway. Everything below it
+#     is byte-identical run to run, which was measured rather than assumed.
+#   - Settings are pinned, so the dashboard period and bodyweight left behind by
+#     whoever last used the device do not appear as changes nobody made.
+#   - Seeded data is generated relative to today, so the Day screen is populated
+#     whenever this runs, not only in the month the seed was written.
+#
+# The system navigation bar at the bottom is deliberately kept. It is where an
+# inset bug shows up, and hiding it would hide exactly what is worth catching.
+#
+# Navigation is by tapping fixed coordinates, which is exactly as fragile as it
+# sounds. That is why every screen is checked for a string that only appears on
+# it before anything is captured: a tap that lands in the wrong place fails the
+# script instead of quietly saving a picture of the wrong screen.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+ADB="${ADB:-adb}"
+APP_ID="life.uncomplicated.debug"
+ACTIVITY="$APP_ID/com.gowthaman.workout.MainActivity"
+OUT="docs/screenshots"
+FOLDER="/sdcard/Documents/uncomplicated"
+
+WIDTH=1080
+HEIGHT=1920
+DENSITY=480
+STATUS_BAR=100     # px of system status bar cropped off the top
+
+say() { printf '\n==> %s\n' "$*"; }
+die() { printf '\nFAILED: %s\n' "$*" >&2; exit 1; }
+
+# adb may be a Windows binary while this script runs under Git Bash, in which case
+# it cannot resolve a /tmp/... path. Hand it one the host understands.
+host_path() {
+    if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else printf '%s' "$1"; fi
+}
+
+command -v "$ADB" >/dev/null || die "adb not on PATH. Set ADB=/path/to/adb."
+command -v ffmpeg >/dev/null || die "ffmpeg not on PATH; it crops the status bar off."
+[ -n "$("$ADB" devices | sed -n '2p')" ] || die "no device. Start an emulator first."
+
+# ---------------------------------------------------------------- the device
+restore() {
+    say "restoring the device"
+    "$ADB" shell wm size reset >/dev/null 2>&1 || true
+    "$ADB" shell wm density reset >/dev/null 2>&1 || true
+}
+trap restore EXIT
+
+say "pinning the screen to ${WIDTH}x${HEIGHT} @ ${DENSITY}"
+"$ADB" shell wm size "${WIDTH}x${HEIGHT}" >/dev/null
+"$ADB" shell wm density "$DENSITY" >/dev/null
+"$ADB" shell settings put system accelerometer_rotation 0 >/dev/null
+"$ADB" shell settings put system user_rotation 0 >/dev/null
+"$ADB" shell svc power stayon true >/dev/null
+
+# ------------------------------------------------------------------ the data
+# Dates are relative to today so every screen has something on it, whenever this
+# is run. Small on purpose: enough to fill a screen, not a performance test.
+day() { date -d "-$1 days" +%Y-%m-%d 2>/dev/null || date -v-"$1"d +%Y-%m-%d; }
+month_of() { echo "${1%-*}"; }
+
+SEED="$(mktemp -d)"
+trap 'rm -rf "$SEED"; restore' EXIT
+
+add_row() {   # add_row <prefix> <header> <date> <row>
+    local file="$SEED/$1-$(month_of "$3").csv"
+    [ -f "$file" ] || echo "$2" > "$file"
+    echo "$4" >> "$file"
+}
+
+STRENGTH_H="id,date,exercise,set_no,reps,weight,unit,bodyweight,notes,logged_at"
+CARDIO_H="id,date,activity,duration_sec,distance,dist_unit,notes,logged_at"
+FOOD_H="id,date,item,purpose,scale,tags,qty,notes,logged_at"
+SLEEP_H="id,date,minutes,quality,notes,logged_at"
+STRESS_H="id,date,label,direction,weight,notes,logged_at"
+
+n=0
+for back in 0 2 4 7 9 11 14 16 18 21 23 25 28; do
+    d="$(day $back)"
+    w=$((45 + (back / 7) * 5))
+    for set_no in 1 2 3; do
+        n=$((n + 1))
+        add_row strength "$STRENGTH_H" "$d" \
+            "s$(printf '%011d' $n),$d,Bench press,$set_no,9,$w,kg,false,,17950000${n}000"
+    done
+    add_row sleep "$SLEEP_H" "$d" "n$(printf '%011d' $n),$d,450,OK,,17950000${n}000"
+done
+for back in 1 5 12 19 26; do
+    d="$(day $back)"
+    n=$((n + 1))
+    add_row cardio "$CARDIO_H" "$d" \
+        "c$(printf '%011d' $n),$d,Run,1860,5.4,km,,17950000${n}000"
+done
+for back in 0 0 0 1 3 6; do
+    d="$(day $back)"
+    n=$((n + 1))
+    add_row food "$FOOD_H" "$d" \
+        "f$(printf '%011d' $n),$d,Coffee,DRINK,2,DAIRY,1,,17950000${n}000"
+    n=$((n + 1))
+    add_row food "$FOOD_H" "$d" \
+        "g$(printf '%011d' $n),$d,Idli,BREAKFAST,1,PLANTS,2,,17950000${n}000"
+done
+add_row stress "$STRESS_H" "$(day 0)" \
+    "x00000000001,$(day 0),Deadline,ENHANCER,NOTABLE,,17950000999000"
+
+say "seeding $(ls "$SEED" | wc -l) files into $FOLDER"
+"$ADB" shell rm -rf "$FOLDER" >/dev/null
+"$ADB" shell mkdir -p "$FOLDER" >/dev/null
+"$ADB" push "$(host_path "$SEED")/." "$FOLDER/" >/dev/null
+
+# ------------------------------------------------------------------ the build
+say "building and installing"
+./gradlew --no-daemon assembleDebug -q
+"$ADB" install -r app/build/outputs/apk/debug/app-debug.apk >/dev/null
+"$ADB" shell am force-stop "$APP_ID" >/dev/null
+
+# ------------------------------------------------------------- the settings
+# Without this the screenshots carry whatever the device happens to be set to,
+# and the dashboard period, bodyweight and reminder list all turn up in the
+# diff as changes nobody made. Everything is pinned except the folder grant,
+# which is kept because losing it drops the app on the folder picker and there
+# is no scripting a system file dialog.
+#
+# `pm clear` would be the obvious way to do this and is the wrong one: it takes
+# the folder grant with it.
+PREFS="/data/data/$APP_ID/shared_prefs/workoutlog.settings.xml"
+FOLDER_URI="$(
+    "$ADB" shell "run-as $APP_ID cat $PREFS 2>/dev/null" |
+        sed -n 's/.*name="folder_uri">\([^<]*\)<.*/\1/p' | head -1
+)"
+[ -n "$FOLDER_URI" ] || die "the app has no data folder yet. Open it once and pick one, then re-run."
+
+say "pinning the settings"
+PREFS_XML="$(mktemp)"
+cat > "$PREFS_XML" <<XML
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <string name="folder_uri">$FOLDER_URI</string>
+    <int name="overload_period_days" value="7" />
+    <string name="weight_unit">kg</string>
+    <string name="distance_unit">km</string>
+    <float name="weight_increment" value="2.5" />
+    <int name="rep_min" value="8" />
+    <int name="rep_max" value="12" />
+    <int name="bw_rep_ceiling" value="15" />
+    <float name="user_bodyweight_kg" value="75.0" />
+    <string name="dashboard_period">MONTH</string>
+    <boolean name="guide_seen" value="true" />
+    <boolean name="reminder_enabled" value="false" />
+    <string name="reminders"></string>
+    <boolean name="biometric_lock" value="false" />
+</map>
+XML
+"$ADB" shell "run-as $APP_ID sh -c 'cat > $PREFS'" < "$PREFS_XML"
+rm -f "$PREFS_XML"
+
+"$ADB" shell am start -n "$ACTIVITY" >/dev/null
+sleep 8
+
+# ---------------------------------------------------------------- the capture
+mkdir -p "$OUT"
+
+on_screen() {   # fails unless <marker> is somewhere in the view hierarchy
+    "$ADB" shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+    "$ADB" shell cat /sdcard/ui.xml | grep -q "$1"
+}
+
+shot() {        # shot <name> <marker>
+    local name="$1" marker="$2"
+    on_screen "$marker" || die "expected \"$marker\" on screen for '$name'. A tap missed, or the UI moved."
+    # The .png suffix matters: without it ffmpeg reads the name as an image
+    # sequence pattern and fails looking for frame numbers.
+    local raw; raw="$(mktemp).png"
+    "$ADB" exec-out screencap -p > "$raw"
+    # Crop here rather than hide it on the device. The status bar is the only
+    # part of the capture that changes by itself, and it is not the app.
+    ffmpeg -loglevel error -i "$(host_path "$raw")" \
+        -vf "crop=${WIDTH}:$((HEIGHT - STATUS_BAR)):0:${STATUS_BAR}" -y "$OUT/$name.png"
+    rm -f "$raw"
+    printf '    %-28s %s\n' "$name.png" "ok"
+}
+
+tap() { "$ADB" shell input tap "$1" "$2" >/dev/null; sleep "${3:-3}"; }
+
+# The four tabs sit at fixed x along the bottom bar at this resolution.
+TAB_Y=1620
+DAY_X=125; LIBRARY_X=401; DASHBOARD_X=677; SETTINGS_X=951
+
+say "capturing"
+tap $DAY_X $TAB_Y
+shot "01-day" "Today"
+
+tap 72 180                    # the (?) in the day header
+shot "02-guide" "How it works\|What this is"
+"$ADB" shell input keyevent 4 >/dev/null; sleep 2
+
+tap 887 1404                  # Log
+shot "03-log" "Log "
+# The log screen is full-screen: its bottom bar is the kind selector, not the
+# tabs, so there is nothing to tap down there to get out of it.
+"$ADB" shell input keyevent 4 >/dev/null; sleep 2
+
+tap $LIBRARY_X $TAB_Y
+shot "04-library" "Library"
+
+tap 540 938                   # first row in the library
+shot "05-exercise" "best set"
+"$ADB" shell input keyevent 4 >/dev/null; sleep 2
+
+tap $DASHBOARD_X $TAB_Y
+shot "06-dashboard" "days trained"
+
+tap $SETTINGS_X $TAB_Y
+shot "07-settings" "DATA FOLDER"
+
+say "done — $(ls "$OUT"/*.png | wc -l) images in $OUT"
+echo "    Review the diff. An unintended change shows up there and nowhere else."
