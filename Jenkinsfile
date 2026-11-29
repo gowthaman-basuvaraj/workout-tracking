@@ -47,6 +47,17 @@ pipeline {
         stage('Checkout') {
             steps {
                 checkout scm
+                // checkout scm does not reliably bring tags, and the version name is
+                // read from the nearest one. Without this the agent sees no tag and
+                // every release is named after the version code instead -- visible,
+                // but only once it is already in the listing.
+                sh label: 'Fetch tags', script: '''
+                    set -eu
+                    git fetch --tags --force --quiet
+                    echo "version name will be: $(
+                        git describe --tags --abbrev=0 2>/dev/null || echo '(no tag)'
+                    )"
+                '''
             }
         }
 

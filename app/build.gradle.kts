@@ -47,10 +47,38 @@ val gitVersionCode: Int = run {
     count
 }
 
-/** The latest tag if there is one, so the listing shows something a person chose. */
-val gitVersionName: String = git("describe", "--tags", "--abbrev=0")
-    ?.removePrefix("v")
-    ?: "1.0"
+/**
+ * The version name Play shows in the listing, taken from the nearest git tag.
+ *
+ * This is the number a person chooses and a person reads, so it comes from a tag rather
+ * than from anything the build can compute: `v1.2.0` becomes `1.2.0`.
+ *
+ * Unlike the version code, a wrong one here is cosmetic and the next release corrects it,
+ * so this does not stop the build the way the count above does. It does refuse to be
+ * quietly wrong, which is the same rule applied proportionately:
+ *
+ *   - on a tagged commit            1.2.0
+ *   - three commits past that tag   1.2.0+3
+ *   - no tag reachable at all       0.0+42   (the number is the version code)
+ *
+ * The previous version of this returned a hardcoded "1.0" when no tag was found, which is
+ * exactly the quiet kind of wrong: every build since the listing was created has shipped
+ * as "1.0" regardless of what was in it, and nothing said so.
+ *
+ * A `+n` suffix is not an error. It means the build was not cut from a tag, which is
+ * normal for a test upload and worth being able to see at a glance in the listing.
+ */
+val gitVersionName: String = run {
+    val nearest = git("describe", "--tags", "--abbrev=0")
+    when {
+        nearest == null -> "0.0+$gitVersionCode"
+        git("describe", "--tags", "--exact-match", "HEAD") != null -> nearest.removePrefix("v")
+        else -> {
+            val ahead = git("rev-list", "--count", "$nearest..HEAD")?.toIntOrNull() ?: 0
+            "${nearest.removePrefix("v")}+$ahead"
+        }
+    }
+}
 
 android {
     namespace = "com.gowthaman.workout"
