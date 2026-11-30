@@ -163,6 +163,11 @@ fun LogScreen(
             .imePadding()
     ) {
         LogTopBar(kind = kind, date = date, onDone = leave)
+        KindBar(
+            order = kindOrder,
+            selected = kind,
+            onSelect = { picked -> kind = picked; exercise = "" },
+        )
         HorizontalDivider()
 
         Column(
@@ -262,22 +267,21 @@ fun LogScreen(
 
             Spacer(Modifier.height(24.dp))
         }
-
-        KindBar(
-            order = kindOrder,
-            selected = kind,
-            onSelect = { picked -> kind = picked; exercise = "" },
-        )
     }
 }
 
 /**
- * The five kinds, along the bottom.
+ * The five kinds, under the title.
  *
- * At the top of a scrolling form they were the furthest thing from a thumb on a screen
- * this tall, and logging is a one-handed job done standing up. The order comes from how
- * often each is actually reached for, so the busiest thing is nearest the thumb rather
- * than wherever the enum happened to declare it.
+ * This sat along the bottom for a while, on the reasoning that logging is a one-handed
+ * job and the busiest thing should be nearest the thumb. That was true and still beside
+ * the point: down there it looked like the app's main navigation, which is four tabs and
+ * lives in exactly that position on every other screen, so people read it as "where am I"
+ * rather than "what am I logging". It is a form control, and it belongs with the form.
+ *
+ * It keeps the navigation-bar treatment -- icon over label, pill behind the selected one
+ * -- because that part was never the problem. What it no longer does is sit where the
+ * app's real navigation sits.
  *
  * Equal segments rather than wrapped chips: five chips wrapped onto two rows, and a row
  * that changes height as the order changes is worse than one that never moves.
@@ -285,10 +289,11 @@ fun LogScreen(
 @Composable
 private fun KindBar(order: List<Kind>, selected: Kind, onSelect: (Kind) -> Unit) {
     NavigationBar(
-        // Zero insets, not the default. Root's scaffold has already consumed the
-        // navigation bar inset, and applying it twice leaves a band of dead bar under
-        // the items -- the same mistake the old hand-rolled version had to avoid.
+        // Zero insets. This is no longer at the bottom of the screen, so the system
+        // navigation bar inset NavigationBar applies by default would be padding in
+        // the middle of the layout -- a gap under the icons with nothing below it.
         windowInsets = WindowInsets(0, 0, 0, 0),
+        containerColor = MaterialTheme.colorScheme.surface,
     ) {
         order.forEach { kind ->
             NavigationBarItem(

@@ -20,8 +20,10 @@
 #     is byte-identical run to run, which was measured rather than assumed.
 #   - Settings are pinned, so the dashboard period and bodyweight left behind by
 #     whoever last used the device do not appear as changes nobody made.
-#   - Seeded data is generated relative to today, so the Day screen is populated
-#     whenever this runs, not only in the month the seed was written.
+#   - The device clock is pinned, and the seed is generated relative to it. Every
+#     screen here is dated, so without this the Day header, the "3 days ago"
+#     labels and the dashboard's week buckets all move overnight, and a refresh
+#     on a different day diffs as a UI change that nobody made.
 #
 # The system navigation bar at the bottom is deliberately kept. It is where an
 # inset bug shows up, and hiding it would hide exactly what is worth catching.
@@ -45,6 +47,13 @@ HEIGHT=1920
 DENSITY=480
 STATUS_BAR=100     # px of system status bar cropped off the top
 
+# The device clock is pinned to this while capturing. Every screen in this app is
+# dated, and the seed is relative to "today", so without pinning the Day header,
+# the "3 days ago" labels and the dashboard's week buckets all move overnight and
+# a refresh on a different day diffs as a UI change. A Monday, so the Monday-start
+# week buckets land predictably.
+FAKE_DATE="2026-06-01 09:30:00"
+
 say() { printf '\n==> %s\n' "$*"; }
 die() { printf '\nFAILED: %s\n' "$*" >&2; exit 1; }
 
@@ -61,6 +70,10 @@ command -v ffmpeg >/dev/null || die "ffmpeg not on PATH; it crops the status bar
 # ---------------------------------------------------------------- the device
 restore() {
     say "restoring the device"
+    # Back to real time first: leaving a device weeks in the past breaks TLS and is a
+    # genuinely confusing thing to walk into later.
+    "$ADB" shell "settings put global auto_time 1" >/dev/null 2>&1 || true
+    "$ADB" shell su root date "$(date +%m%d%H%M%Y.%S)" >/dev/null 2>&1 || true
     "$ADB" shell wm size reset >/dev/null 2>&1 || true
     "$ADB" shell wm density reset >/dev/null 2>&1 || true
 }
@@ -73,10 +86,24 @@ say "pinning the screen to ${WIDTH}x${HEIGHT} @ ${DENSITY}"
 "$ADB" shell settings put system user_rotation 0 >/dev/null
 "$ADB" shell svc power stayon true >/dev/null
 
+# ------------------------------------------------------------------- the clock
+# Needs an emulator, or a rooted device. A real phone cannot have its clock set
+# and its screenshots will carry whatever today happens to be.
+say "pinning the clock to $FAKE_DATE"
+"$ADB" root >/dev/null 2>&1 || true
+sleep 2
+"$ADB" shell "settings put global auto_time 0" >/dev/null 2>&1 || true
+"$ADB" shell "date $(date -d "$FAKE_DATE" +%m%d%H%M%Y.%S)" >/dev/null 2>&1 || true
+# adb shell line endings carry a CR; strip anything that is not a digit or a
+# dash rather than naming the character, which does not survive every editor.
+PINNED="$("$ADB" shell date +%Y-%m-%d | sed 's/[^0-9-]//g')"
+[ "$PINNED" = "${FAKE_DATE%% *}" ] ||
+    die "could not set the device clock (got '$PINNED', wanted '${FAKE_DATE%% *}'). Emulator or rooted device required."
+
 # ------------------------------------------------------------------ the data
-# Dates are relative to today so every screen has something on it, whenever this
-# is run. Small on purpose: enough to fill a screen, not a performance test.
-day() { date -d "-$1 days" +%Y-%m-%d 2>/dev/null || date -v-"$1"d +%Y-%m-%d; }
+# Dates are relative to the pinned clock, so every screen has something on it and
+# the same something every time. Small on purpose: enough to fill a screen.
+day() { date -d "${FAKE_DATE%% *} -$1 days" +%Y-%m-%d; }
 month_of() { echo "${1%-*}"; }
 
 SEED="$(mktemp -d)"
