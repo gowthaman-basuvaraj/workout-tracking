@@ -32,6 +32,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -355,7 +356,9 @@ private fun NumberSetting(
  *
  * The switch stays off if the permission is refused. Showing it as on while the platform
  * drops every notification would be a lie the app tells once and the user finds out about
- * a week later.
+ * a week later. The same honesty is why the card says so when the system has not been
+ * allowed to deliver these on time -- a nudge an hour late is a reminder to log a dinner
+ * nobody is eating any more, and from the outside that looks like a bug in this app.
  */
 @Composable
 private fun ReminderCard(vm: AppModel, settings: ReminderSettings) {
@@ -365,6 +368,13 @@ private fun ReminderCard(vm: AppModel, settings: ReminderSettings) {
         deniedNotice = !granted
         if (granted) vm.updateReminders { it.copy(enabled = true) }
     }
+
+    val exact = rememberExactReminders()
+
+    // Alarms already armed were armed under the old answer, and granting exact timing
+    // cancels the lot. The system broadcasts the change and the app re-arms on that, but
+    // re-arming here as well costs four calls and covers a device that does not.
+    LaunchedEffect(exact.granted) { if (exact.granted) vm.reapplyReminders() }
 
     SectionCard(title = "reminders") {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -447,18 +457,28 @@ private fun ReminderCard(vm: AppModel, settings: ReminderSettings) {
         Spacer(Modifier.height(12.dp))
         Text(
             "Each one asks whether there is anything to write down. None of them check " +
-                "whether you logged anything, and none will ever say you missed a day.",
+                "whether you logged anything, and none will ever say you missed a day. " +
+                "Only the newest one waits in the shade — it replaces the one before it " +
+                "rather than queueing up behind it.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Android decides exactly when to deliver them, so one can arrive a little " +
-                "after the time you pick. Asking for it to the minute would mean asking " +
-                "for the alarm-clock permission, which a nudge does not need.",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+
+        if (!exact.granted) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Android is currently delivering these whenever it suits the battery, so " +
+                    "one set for 20:00 can turn up an hour later or not until you pick " +
+                    "the phone up. Allowing alarms and reminders for this app is what " +
+                    "makes it keep to the time you chose.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (exact.askable) {
+                Spacer(Modifier.height(8.dp))
+                FilledTonalButton(onClick = { exact.ask() }) { Text("Open that setting") }
+            }
+        }
     }
 }
 

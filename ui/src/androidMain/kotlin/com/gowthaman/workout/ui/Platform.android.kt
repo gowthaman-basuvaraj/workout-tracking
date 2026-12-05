@@ -2,21 +2,32 @@ package com.gowthaman.workout.ui
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlarmManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.core.content.getSystemService
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import android.content.pm.PackageManager
 
 /**
- * Android's answers to the five things a screen cannot do by itself.
+ * Android's answers to the six things a screen cannot do by itself.
  *
  * All the Activity-result plumbing lives here. Each of these is registered during
  * composition because that is the only time a launcher can be created -- which is why
@@ -90,6 +101,58 @@ actual fun rememberNotificationPermission(
         }
     }
 }
+
+@Composable
+actual fun rememberExactReminders(): ExactReminders {
+    val context = LocalContext.current
+    var granted by remember(context) { mutableStateOf(exactAllowed(context)) }
+
+    // The switch is in the system settings app, so the answer changes while this screen is
+    // stopped. Re-reading it on the way back is what stops Settings explaining, forever,
+    // a problem the person has just fixed.
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) granted = exactAllowed(context)
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+
+    val allowed = granted
+    return remember(context, allowed) {
+        object : ExactReminders {
+            override val granted: Boolean = allowed
+
+            // Nothing to ask for below Android 12: an exact alarm needed no permission.
+            override val askable: Boolean =
+                !allowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+            override fun ask() {
+                val request = Intent(
+                    Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                    Uri.fromParts("package", context.packageName, null),
+                )
+                // Not every build has that screen. The app's own settings page always
+                // exists and has the switch on it, so it is the fallback rather than a
+                // dead button.
+                runCatching { context.startActivity(request) }.recoverCatching {
+                    context.startActivity(
+                        Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", context.packageName, null),
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** True when the system will honour the time a reminder was set for. */
+private fun exactAllowed(context: Context): Boolean =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+        context.getSystemService<AlarmManager>()?.canScheduleExactAlarms() == true
 
 @Composable
 actual fun rememberAuthenticator(): Authenticator {

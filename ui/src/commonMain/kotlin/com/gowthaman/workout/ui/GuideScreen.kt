@@ -261,6 +261,16 @@ private val GUIDE: List<GuideSection> = listOf(
                     "server involved, which is why the app still asks for no network " +
                     "permission."
             ),
+            para(
+                "One notification at a time. A new nudge replaces the one before it, so " +
+                    "missing a day leaves you one question to answer and not a column of " +
+                    "them."
+            ),
+            para(
+                "Android only keeps to the time you picked if the app is allowed alarms " +
+                    "and reminders. Settings says so, and offers the switch, when it is " +
+                    "not."
+            ),
         ),
     ),
     GuideSection(

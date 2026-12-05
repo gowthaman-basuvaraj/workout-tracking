@@ -12,7 +12,7 @@ import androidx.compose.runtime.remember
  *
  * They are empty rather than TODO() on purpose. A `TODO()` would be a runtime failure
  * waiting for a run that never happens, and would read as unfinished work rather than as
- * a deliberate no-op. If this module ever does ship for the web, these are the five
+ * a deliberate no-op. If this module ever does ship for the web, these are the six
  * places to start -- and the compiler will not let anyone forget them, because nothing
  * else here is allowed to be platform-specific.
  */
@@ -32,6 +32,17 @@ actual fun rememberNotificationPermission(
 ): NotificationPermission = remember {
     object : NotificationPermission {
         override val needed: Boolean get() = false
+        override fun ask() = Unit
+    }
+}
+
+@Composable
+actual fun rememberExactReminders(): ExactReminders = remember {
+    object : ExactReminders {
+        // Nothing here schedules anything, so there is nothing to apologise for and
+        // nothing to ask: the screen says neither.
+        override val granted: Boolean get() = true
+        override val askable: Boolean get() = false
         override fun ask() = Unit
     }
 }

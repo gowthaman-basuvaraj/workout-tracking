@@ -4,10 +4,17 @@
     <!--
       Reminders are local. There is no push, no account and still no INTERNET permission:
       POST_NOTIFICATIONS is to show one, RECEIVE_BOOT_COMPLETED is to re-arm the alarm a
-      restart would otherwise have dropped. No exact-alarm permission, because a nudge
-      does not need to be an alarm clock.
+      restart would otherwise have dropped.
+
+      SCHEDULE_EXACT_ALARM, not USE_EXACT_ALARM. The whole of a reminder is the time it
+      goes off at, and an inexact alarm is batched against the app's standby bucket, so
+      20:00 becomes 21:30, or whenever the phone is next picked up. The weaker of the two is
+      honest one to ask for: it is the user's to grant or refuse in system settings, and
+      refusing only costs punctuality. USE_EXACT_ALARM is pre-granted and reserved for
+      alarm clocks and calendars, which this is not.
     -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <!-- Normal permission, granted at install. The optional lock borrows the device's own
          unlock; nothing is enrolled or stored by this app. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
@@ -44,6 +51,9 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <!-- Granting or revoking exact alarms drops the pending ones, so it is a
+                     reschedule like a reboot is. -->
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
     </application>

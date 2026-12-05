@@ -32,14 +32,19 @@ import kotlinx.datetime.toLocalDateTime
  *
  * No Firebase, no push, no server and no new dependency: AlarmManager is in the platform
  * and the app has no network permission to send anything with. Each reminder owns one
- * pending alarm and one notification slot, both addressed by its id -- so editing a
- * reminder replaces its alarm rather than adding a second, and breakfast cannot overwrite
- * dinner's notification.
+ * pending alarm, addressed by its id, so editing a reminder replaces its alarm rather than
+ * adding a second.
  *
- * Inexact on purpose. [AlarmManager.setAndAllowWhileIdle] needs no permission and still
- * fires in Doze, where a plain inexact alarm can be held until the device wakes. The
- * exact-alarm permission would be the wrong thing to ask for: this is a reminder to write
- * something down, not an alarm clock.
+ * Exact when the system allows it. An inexact alarm is not "a few minutes late": the
+ * system batches it against the app's standby bucket, and a reminder set for 20:00 can
+ * arrive at 21:30 or not until the phone is next picked up, which makes a reminder to log
+ * dinner useless. So [AlarmManager.setExactAndAllowWhileIdle] when
+ * `SCHEDULE_EXACT_ALARM` is granted, [AlarmManager.setAndAllowWhileIdle] when it is not --
+ * late is still better than never, and nothing here crashes or nags over it.
+ *
+ * All of them share one notification slot. A nudge nobody acted on is not worth keeping
+ * once the next one is due: five stale questions in the shade are harder to act on than
+ * one, so the latest replaces whatever is there.
  */
 object ReminderAlarm {
 
@@ -50,6 +55,15 @@ object ReminderAlarm {
      * A request code of 0 is the kind of value other code reaches for by accident.
      */
     private const val ID_BASE = 2000
+
+    /**
+     * The one notification slot every reminder posts into.
+     *
+     * Deliberately not per-reminder. Breakfast's unanswered question is noise by dinner
+     * time, and a column of four identical nudges is the thing people turn reminders off
+     * over.
+     */
+    private const val NOTIFICATION_ID = 1
 
     /** Re-arms every reminder, and cancels the alarm of every one that should not fire. */
     fun applyAll(context: Context, settings: ReminderSettings) {
@@ -76,8 +90,27 @@ object ReminderAlarm {
             return
         }
         val at = next.toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds()
-        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+
+        // The permission can be taken away between the check and the call, and that throws.
+        // A dropped reminder is bad; a crash in a broadcast receiver is worse.
+        runCatching {
+            if (canBeExact(alarms)) {
+                alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+            } else {
+                alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+            }
+        }.onFailure { alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending) }
     }
+
+    /**
+     * Whether the system will honour the time that was asked for.
+     *
+     * Granted without asking on Android 12 and 13; from 14 it has to be turned on in the
+     * system settings, which is what the line in Settings is for. Below 12 there was no
+     * such permission and an exact alarm needed none.
+     */
+    private fun canBeExact(alarms: AlarmManager?): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms?.canScheduleExactAlarms() == true
 
     /**
      * Posts one nudge.
@@ -113,7 +146,25 @@ object ReminderAlarm {
         // Permission is checked above; the platform can still refuse, and a reminder is
         // not worth crashing over.
         runCatching {
-            NotificationManagerCompat.from(context).notify(ID_BASE + reminder.id, builder.build())
+            clearOlder(context)
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, builder.build())
+        }
+    }
+
+    /**
+     * Drops anything this app already has in the shade apart from the slot being posted to.
+     *
+     * Posting to one id replaces one notification. It does nothing about the pile a version
+     * that posted per reminder left behind, or about a nudge that is still showing under an
+     * id whose reminder has since been deleted -- so the shade is read rather than guessed
+     * at, and only this app's own reminder channel is touched.
+     */
+    private fun clearOlder(context: Context) {
+        val manager = context.getSystemService<NotificationManager>() ?: return
+        runCatching {
+            manager.activeNotifications
+                .filter { it.id != NOTIFICATION_ID && it.notification.channelId == CHANNEL_ID }
+                .forEach { manager.cancel(it.id) }
         }
     }
 
@@ -170,6 +221,11 @@ class ReminderReceiver : BroadcastReceiver() {
  *
  * Without this a reminder set once would work until the next restart and then silently
  * stop, which is worse than never having worked.
+ *
+ * The exact-alarm permission changing is the third case, and it drops alarms the same way:
+ * granting it should move today's reminders onto the time that was asked for instead of
+ * waiting for tomorrow, and revoking it cancels every exact alarm the app had pending, so
+ * they have to be re-armed inexactly or they never arrive at all.
  */
 class RescheduleReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -177,6 +233,9 @@ class RescheduleReceiver : BroadcastReceiver() {
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
             "android.intent.action.QUICKBOOT_POWERON",
+            // AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED, spelled
+            // out because the constant is API 31 and this receiver is not.
+            "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED",
             -> ReminderAlarm.applyAll(context, Prefs(SharedPrefsStore(context)).reminders.value)
         }
     }

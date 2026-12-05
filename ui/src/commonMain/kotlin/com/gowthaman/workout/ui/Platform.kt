@@ -3,7 +3,7 @@ package com.gowthaman.workout.ui
 import androidx.compose.runtime.Composable
 
 /**
- * The five things a screen cannot do by itself.
+ * The six things a screen cannot do by itself.
  *
  * Everything else in this module is the same Compose on every platform. These are the
  * places where showing the same screen means asking two operating systems for genuinely
@@ -48,6 +48,35 @@ expect fun rememberNotificationPermission(
 
 interface NotificationPermission {
     val needed: Boolean
+    fun ask()
+}
+
+/**
+ * Whether the system will deliver a reminder at the time it was set for.
+ *
+ * A seam rather than a detail, because it is the one thing about reminders a screen has to
+ * say out loud. Android batches an alarm that has not been granted `SCHEDULE_EXACT_ALARM`
+ * against the app's standby bucket, which turns 20:00 into "sometime this evening, or when
+ * you next pick the phone up" -- and the person who set it has no way of telling that from
+ * a bug in this app unless Settings tells them, and offers the switch.
+ */
+@Composable
+expect fun rememberExactReminders(): ExactReminders
+
+interface ExactReminders {
+    /** True when a reminder goes off at its own time. */
+    val granted: Boolean
+
+    /**
+     * Whether [ask] leads anywhere.
+     *
+     * False both where the permission is already given and where there is nothing to ask
+     * for -- Android before 12 had no such notion -- so a screen with nothing to offer can
+     * stay quiet rather than explaining a problem the device does not have.
+     */
+    val askable: Boolean
+
+    /** Opens wherever the system keeps this switch. */
     fun ask()
 }
 

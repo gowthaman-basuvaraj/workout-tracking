@@ -171,6 +171,17 @@ class AppModel(
         scheduler.applyAll(prefs.reminders.value)
     }
 
+    /**
+     * Re-arms what is already stored, for when the platform changed its mind and the
+     * settings did not.
+     *
+     * Android cancels every exact alarm the app holds when the exact-alarm permission is
+     * granted or revoked, so the stored reminders are still right while the armed alarms
+     * are gone or are armed the wrong way round. Nothing is written: this is the same
+     * [ReminderScheduler.applyAll] that any edit does, with no edit.
+     */
+    fun reapplyReminders() = scheduler.applyAll(prefs.reminders.value)
+
     fun addReminder(label: String, hour: Int, minute: Int) = updateReminders { settings ->
         settings.copy(
             reminders = settings.reminders + Reminder(
