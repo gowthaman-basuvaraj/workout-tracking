@@ -28,6 +28,14 @@
 # The system navigation bar at the bottom is deliberately kept. It is where an
 # inset bug shows up, and hiding it would hide exactly what is worth catching.
 #
+# Which emulator is part of the pinning, and is not pinned by this script because
+# it cannot be. The committed images came off an API 35 AVD on the plain
+# "default" system image with three-button navigation. The Google APIs image of
+# the same API level has a taller status bar and boots with gesture navigation,
+# and both of those move every pixel below them -- so a capture there rewrites
+# all seven files and says nothing about the UI. If every image changes at once,
+# suspect the device before the code.
+#
 # Navigation is by tapping fixed coordinates, which is exactly as fragile as it
 # sounds. That is why every screen is checked for a string that only appears on
 # it before anything is captured: a tap that lands in the wrong place fails the
@@ -35,6 +43,12 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+
+# Git Bash rewrites anything that looks like a Unix path before handing it to a
+# Windows binary, so adb gets "C:/Program Files/Git/sdcard/..." and every shell
+# command here fails on a read-only file system. Unset everywhere else, and
+# ignored by every shell that is not MSYS.
+export MSYS_NO_PATHCONV=1
 
 ADB="${ADB:-adb}"
 APP_ID="life.uncomplicated.debug"

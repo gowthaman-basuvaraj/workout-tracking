@@ -9,3 +9,17 @@ relative to today — so two runs produce byte-identical files and a changed ima
 means the UI actually changed.
 
 Refresh them in the same commit as the UI change that caused them to move.
+
+Two things are deterministic in pixels but not in bytes. The device has to be
+the one the script describes -- a different system image or navigation mode
+moves everything below the status bar -- and the PNG encoding is whatever the
+local ffmpeg does, so a different ffmpeg rewrites all seven files without a
+pixel changing. When every image turns up modified, check the pixels before
+believing the diff:
+
+```bash
+ffmpeg -i old.png -f rawvideo -pix_fmt rgb24 - | md5sum
+```
+
+Identical hashes mean nothing moved, and the diff should be thrown away rather
+than committed.

@@ -18,3 +18,6 @@ __pycache__/
 
 # Store listing assets: regenerated, not committed (see playstore/README.md)
 playstore/
+
+# Kotlin's build dir, like build/ but for the multiplatform plugin.
+.kotlin/
