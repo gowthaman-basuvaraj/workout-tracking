@@ -50,8 +50,12 @@ What exists and works today:
 - `core/build.gradle.kts` already declares `iosArm64()` and
   `iosSimulatorArm64()` — they are only registered when the build host is a Mac.
 
-What does not exist: an `iosApp` target, the iOS implementations of the eight
-seams, and a Mac to compile them on.
+The three `:core` ports now have iOS implementations too, in `core/src/iosMain`.
+They are written and unverified: no machine here can compile them, and CI cannot
+either, so treat them as a first draft that has never met a compiler.
+
+What does not exist: an `iosApp` target, the five `:ui` seams, and a Mac to
+compile any of it on.
 
 ---
 
@@ -200,9 +204,14 @@ screenshots on a Windows machine.
 
 Roughly in order. Nothing before step 4 needs a Mac.
 
-1. **Write the iOS actuals for the three `:core` ports.** `NSFileManager`,
-   `NSUserDefaults`, `UNUserNotificationCenter`. Perhaps 250 lines. These can be
-   *written* on any machine; they just cannot be compiled without a Mac.
+1. ~~**Write the iOS actuals for the three `:core` ports.**~~ Done, in
+   `core/src/iosMain`: `FileManagerStore`, `UserDefaultsStore` and
+   `NotificationCenterScheduler`, about 260 lines. Written on Windows and
+   therefore never compiled — the first Mac build will have corrections to make,
+   and they will be in the Objective-C interop names rather than in the logic.
+   `FileManagerStore.documentsPath()` is what `useFolder` should be handed at
+   startup, and `NotificationCenterScheduler.clearDelivered()` wants calling
+   when the app becomes active.
 2. **Write the five `:ui` actuals.** The hard thinking is done — see the rulings
    above. Perhaps 200 lines.
 3. **Add an `iosApp` target** and the Compose entry point
