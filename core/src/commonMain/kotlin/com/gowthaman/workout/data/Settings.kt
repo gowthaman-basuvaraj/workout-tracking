@@ -14,8 +14,14 @@ data class Settings(
     val overloadPeriodDays: Int = 7,
     val weightUnit: String = Units.KG,
     val distanceUnit: String = Units.KM,
-    /** Smallest weight step the user can actually load. */
-    val weightIncrement: Double = 2.5,
+    /**
+     * Smallest weight step the user can actually load, per equipment.
+     *
+     * Only the ones they have set: anything absent answers with
+     * [Equipment.defaultIncrement], so a new equipment arrives with a sensible step and
+     * nobody has to fill in a form of nine numbers before logging a set.
+     */
+    val increments: Map<Equipment, Double> = emptyMap(),
     /** Double-progression rep window: climb to repMax, then add weight and reset to repMin. */
     val repMin: Int = 8,
     val repMax: Int = 12,
@@ -26,6 +32,16 @@ data class Settings(
     /** Which window the dashboard reports on. */
     val dashboardPeriod: Period = Period.DEFAULT,
 ) {
+    /**
+     * The step this equipment goes up in.
+     *
+     * In the display unit, like the old single setting was, so nothing converts it. A
+     * dumbbell rack that goes up in 2.5s and a cable stack that goes up in 5s are both
+     * right, which is the whole reason this is per equipment.
+     */
+    fun incrementFor(equipment: Equipment): Double =
+        increments[equipment]?.takeIf { it > 0.0 } ?: equipment.defaultIncrement
+
     val overloadLabel: String
         get() = when (overloadPeriodDays) {
             7 -> "Every 7 days"

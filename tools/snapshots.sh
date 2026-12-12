@@ -243,6 +243,23 @@ shot() {        # shot <name> <marker>
 
 tap() { "$ADB" shell input tap "$1" "$2" >/dev/null; sleep "${3:-3}"; }
 
+# Scrolls the current screen until <marker> is on it.
+#
+# A fixed swipe distance cannot express "the card below the fold": the strength form's
+# height depends on how many previous sessions the seeded exercise has, so the number
+# that works today is wrong the moment the seed changes. This looks instead of guessing,
+# and gives up after enough tries for the marker check in `shot` to report it properly.
+scroll_to() {   # scroll_to <marker> [tries]
+    local marker="$1" tries="${2:-6}" i=0
+    while [ "$i" -lt "$tries" ]; do
+        on_screen "$marker" && return 0
+        "$ADB" shell input swipe 540 1500 540 950 300 >/dev/null
+        sleep 1
+        i=$((i + 1))
+    done
+    return 0
+}
+
 # The four tabs sit at fixed x along the bottom bar at this resolution.
 TAB_Y=1620
 DAY_X=125; LIBRARY_X=401; DASHBOARD_X=677; SETTINGS_X=951
@@ -272,7 +289,32 @@ tap $DASHBOARD_X $TAB_Y
 shot "06-dashboard" "days trained"
 
 tap $SETTINGS_X $TAB_Y
-shot "07-settings" "DATA FOLDER"
+shot "07-settings" "Data folder"
+
+# Settings is an index, so its controls are one tap in. Training is the page worth
+# having: units, the overload window, and one weight step per piece of equipment.
+tap 540 690                   # the Training row
+shot "08-settings-training" "Kilograms"
+"$ADB" shell input keyevent 4 >/dev/null; sleep 2
+
+# Last, because this is the one screen that argues about being left: an exercise
+# typed in with nothing logged against it warns once before the back arrow works,
+# and a warning toast would still be on screen for the next capture.
+#
+# It is worth the trouble. The strength form only exists once an exercise is named,
+# and it is where the equipment chips, the step hint and the action button are -- so
+# 03-log, which shows the empty picker, shows none of the controls anybody uses.
+tap $DAY_X $TAB_Y
+tap 887 1404                  # Log
+"$ADB" shell input tap 540 750 >/dev/null; sleep 1     # the exercise field
+"$ADB" shell input text "Bench%spress" >/dev/null; sleep 2
+"$ADB" shell input keyevent 4 >/dev/null; sleep 2      # closes the keyboard, not the screen
+# Down to the set itself: the equipment chips, the step the weight field moves in, and
+# the bodyweight switch that moves with them. The marker is on that card and nowhere
+# else -- "Add set" would also match the Day screen, which is how a wrong screen got
+# saved the first time this was written.
+scroll_to "Bodyweight movement"
+shot "09-log-strength" "Bodyweight movement"
 
 say "done — $(ls "$OUT"/*.png | wc -l) images in $OUT"
 echo "    Review the diff. An unintended change shows up there and nowhere else."

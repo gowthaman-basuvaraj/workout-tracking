@@ -237,6 +237,7 @@ class Repo(
         reps: Int,
         weight: Double,
         bodyweight: Boolean,
+        equipment: Equipment = Equipment.DEFAULT,
         notes: String = "",
     ) = mutate {
         val name = exercise.trim()
@@ -253,6 +254,7 @@ class Repo(
             weight = weight.coerceAtLeast(0.0),
             unit = prefs.current.weightUnit,
             bodyweight = bodyweight,
+            equipment = equipment,
             notes = Csv.clean(notes),
             loggedAt = nowMillis(),
         )
@@ -342,6 +344,7 @@ class Repo(
         purpose: Purpose,
         scale: FoodScale,
         tags: Set<FoodTag> = emptySet(),
+        focus: FoodFocus = FoodFocus.DEFAULT,
         qty: Int = 1,
         notes: String = "",
     ) = mutate {
@@ -354,6 +357,7 @@ class Repo(
             purpose = purpose,
             scale = scale,
             tags = tags,
+            focus = focus,
             qty = qty.coerceAtLeast(1),
             notes = Csv.clean(notes),
             loggedAt = nowMillis(),

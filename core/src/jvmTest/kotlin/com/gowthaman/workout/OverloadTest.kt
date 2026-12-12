@@ -1,6 +1,7 @@
 package com.gowthaman.workout
 
 import com.gowthaman.workout.data.CardioEntry
+import com.gowthaman.workout.data.Equipment
 import com.gowthaman.workout.data.Settings
 import com.gowthaman.workout.data.StrengthSet
 import com.gowthaman.workout.data.Units
@@ -22,7 +23,7 @@ class OverloadTest {
     private val settings = Settings(
         overloadPeriodDays = 7,
         weightUnit = Units.KG,
-        weightIncrement = 2.5,
+        increments = mapOf(Equipment.BARBELL to 2.5),
         repMin = 8,
         repMax = 12,
         bodyweightRepCeiling = 15,
@@ -197,7 +198,10 @@ class OverloadTest {
 
     @Test
     fun `pounds history is suggested back in pounds`() {
-        val lb = settings.copy(weightUnit = Units.LB, weightIncrement = 5.0)
+        val lb = settings.copy(
+            weightUnit = Units.LB,
+            increments = mapOf(Equipment.DEFAULT to 5.0),
+        )
         val history = listOf(
             StrengthSet("a", today.minus(8, DateTimeUnit.DAY), "Bench", 1, 12, 100.0, Units.LB, false),
         ).toSessions()

@@ -72,6 +72,14 @@ data class StrengthSet(
     val weight: Double,
     val unit: String,
     val bodyweight: Boolean,
+    /**
+     * What the load was on. Decides the step this exercise goes up in.
+     *
+     * Kept per set rather than only on the exercise, because the answer can change: a
+     * press done with dumbbells for a month and then on the bar is the same exercise and
+     * two different progressions, and the row has to say which one it was.
+     */
+    val equipment: Equipment = Equipment.DEFAULT,
     val notes: String = "",
     val loggedAt: Long = 0L,
 )
@@ -89,10 +97,17 @@ data class CardioEntry(
     val loggedAt: Long = 0L,
 )
 
-/** An entry in the auto-populated exercise catalog. */
+/**
+ * An entry in the auto-populated exercise catalog.
+ *
+ * [equipment] is the remembered default, from the most recent set, the same way [FoodDef]
+ * remembers a purpose: bench press was on a bar last time and will be again, so logging it
+ * is a tap rather than an answer. Meaningless for cardio, where it stays at the default.
+ */
 data class ExerciseDef(
     val name: String,
     val kind: Kind,
+    val equipment: Equipment = Equipment.DEFAULT,
     val createdAt: Long = 0L,
     val lastUsed: LocalDate? = null,
     val useCount: Int = 0,

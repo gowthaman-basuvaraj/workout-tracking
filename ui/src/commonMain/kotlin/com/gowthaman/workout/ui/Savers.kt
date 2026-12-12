@@ -1,6 +1,8 @@
 package com.gowthaman.workout.ui
 
 import androidx.compose.runtime.saveable.Saver
+import com.gowthaman.workout.data.Equipment
+import com.gowthaman.workout.data.FoodFocus
 import com.gowthaman.workout.data.FoodScale
 import com.gowthaman.workout.data.FoodTag
 import com.gowthaman.workout.data.Kind
@@ -13,7 +15,7 @@ import com.gowthaman.workout.data.Purpose
  * `remember` does not survive that -- it is scoped to the composition, not to the screen.
  * `rememberSaveable` does, but only for values the platform knows how to write down.
  *
- * Everything in the form is a String or a Boolean except these four, so these four get
+ * Everything in the form is a String or a Boolean except these six, so these six get
  * savers. All of them round-trip through text rather than through platform serialisation,
  * which keeps them working the same way on every platform and keeps the stored form
  * readable if it is ever inspected.
@@ -45,4 +47,14 @@ internal val FoodScaleSaver: Saver<FoodScale, String> = Saver(
 internal val FoodTagsSaver: Saver<Set<FoodTag>, String> = Saver(
     save = { FoodTag.render(it) },
     restore = { FoodTag.parse(it) },
+)
+
+internal val FoodFocusSaver: Saver<FoodFocus, String> = Saver(
+    save = { it.name },
+    restore = { name -> FoodFocus.entries.firstOrNull { it.name == name } },
+)
+
+internal val EquipmentSaver: Saver<Equipment, String> = Saver(
+    save = { it.name },
+    restore = { name -> Equipment.entries.firstOrNull { it.name == name } },
 )

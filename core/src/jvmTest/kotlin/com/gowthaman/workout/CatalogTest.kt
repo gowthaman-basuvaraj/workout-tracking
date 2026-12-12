@@ -2,6 +2,7 @@ package com.gowthaman.workout
 
 import com.gowthaman.workout.data.Catalog
 import com.gowthaman.workout.data.CsvFormat
+import com.gowthaman.workout.data.Equipment
 import com.gowthaman.workout.data.FoodEntry
 import com.gowthaman.workout.data.FoodScale
 import com.gowthaman.workout.data.Purpose
@@ -173,7 +174,10 @@ class CsvFormatTest {
 
     @Test
     fun `a strength row survives the round trip`() {
-        val set = StrengthSet("x1", day, "Bench Press", 2, 10, 42.5, Units.KG, false, "felt good", 17L)
+        val set = StrengthSet(
+            "x1", day, "Bench Press", 2, 10, 42.5, Units.KG, false,
+            Equipment.BARBELL, "felt good", 17L,
+        )
         assertEquals(set, CsvFormat.parseStrength(CsvFormat.renderStrength(listOf(set))).single())
     }
 
@@ -193,7 +197,7 @@ class SettingsFileTest {
             overloadPeriodDays = 15,
             weightUnit = Units.LB,
             distanceUnit = "mi",
-            weightIncrement = 5.0,
+            increments = mapOf(Equipment.CABLE to 7.5),
             repMin = 6,
             repMax = 10,
             bodyweightRepCeiling = 20,

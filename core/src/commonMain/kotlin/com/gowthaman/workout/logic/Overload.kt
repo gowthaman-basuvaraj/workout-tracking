@@ -1,6 +1,7 @@
 package com.gowthaman.workout.logic
 
 import com.gowthaman.workout.data.CardioEntry
+import com.gowthaman.workout.data.Equipment
 import com.gowthaman.workout.data.ExerciseSession
 import com.gowthaman.workout.data.Settings
 import com.gowthaman.workout.data.StrengthSet
@@ -21,6 +22,8 @@ data class StrengthTarget(
     val weight: Double,
     val unit: String,
     val bodyweight: Boolean,
+    /** What last time was done on, and so what the step above was worked out from. */
+    val equipment: Equipment = Equipment.DEFAULT,
 )
 
 data class StrengthAdvice(
@@ -127,7 +130,7 @@ object Overload {
         val sets = last.sets.size.coerceAtLeast(1)
 
         val (target, reason) = if (!due) {
-            StrengthTarget(sets, top.reps, lastWeight, unit, top.bodyweight) to
+            StrengthTarget(sets, top.reps, lastWeight, unit, top.bodyweight, top.equipment) to
                 buildString {
                     append("Repeat last session to bank the progress. ")
                     append(
@@ -162,25 +165,29 @@ object Overload {
         unit: String,
         daysSinceProgress: Int,
     ): Pair<StrengthTarget, String> {
-        // The increment is configured in the display unit, so it needs no conversion.
-        val incrementInUnit = settings.weightIncrement.takeIf { it > 0.0 } ?: 2.5
+        // Per equipment, and in the display unit, so it needs no conversion. A cable stack
+        // that only moves in 5s should never be asked for 2.5 -- the proposal has to be a
+        // weight the gym can actually be set to, or it is not a proposal.
+        val equipment = top.equipment
+        val incrementInUnit = settings.incrementFor(equipment)
+        val stepText = "${incrementInUnit.fmt()} $unit (${equipment.label.lowercase()} step)"
         val sinceText = "$daysSinceProgress day${plural(daysSinceProgress)} since your last step up"
         val pureBodyweight = top.bodyweight && lastWeight <= 0.0
 
         return when {
             pureBodyweight && top.reps < settings.bodyweightRepCeiling -> {
-                StrengthTarget(sets, top.reps + 1, 0.0, unit, true) to
+                StrengthTarget(sets, top.reps + 1, 0.0, unit, true, equipment) to
                     "+1 rep per set — $sinceText."
             }
 
             pureBodyweight -> {
-                StrengthTarget(sets, settings.repMin, incrementInUnit, unit, true) to
+                StrengthTarget(sets, settings.repMin, incrementInUnit, unit, true, equipment) to
                     "You are past ${settings.bodyweightRepCeiling} bodyweight reps, so add " +
-                    "${incrementInUnit.fmt()} $unit and drop back to ${settings.repMin} reps — $sinceText."
+                    "$stepText and drop back to ${settings.repMin} reps — $sinceText."
             }
 
             top.reps < settings.repMax -> {
-                StrengthTarget(sets, top.reps + 1, lastWeight, unit, top.bodyweight) to
+                StrengthTarget(sets, top.reps + 1, lastWeight, unit, top.bodyweight, equipment) to
                     "+1 rep at the same load — $sinceText. Weight goes up once you reach " +
                     "${settings.repMax} reps."
             }
@@ -192,8 +199,9 @@ object Overload {
                     weight = lastWeight + incrementInUnit,
                     unit = unit,
                     bodyweight = top.bodyweight,
+                    equipment = equipment,
                 ) to "You hit the top of your ${settings.repMin}-${settings.repMax} rep range, so " +
-                    "+${incrementInUnit.fmt()} $unit and reset to ${settings.repMin} reps — $sinceText."
+                    "+$stepText and reset to ${settings.repMin} reps — $sinceText."
             }
         }
     }

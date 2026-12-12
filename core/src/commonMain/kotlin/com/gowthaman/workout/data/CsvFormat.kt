@@ -24,17 +24,18 @@ object CsvFormat {
 
     val STRENGTH_HEADER = listOf(
         "id", "date", "exercise", "set_no", "reps",
-        "weight", "unit", "bodyweight", "notes", "logged_at",
+        "weight", "unit", "bodyweight", "equipment", "notes", "logged_at",
     )
     val CARDIO_HEADER = listOf(
         "id", "date", "activity", "duration_sec", "distance", "dist_unit", "notes", "logged_at",
     )
     val FOOD_HEADER = listOf(
-        "id", "date", "item", "purpose", "scale", "tags", "qty", "notes", "logged_at",
+        "id", "date", "item", "purpose", "scale", "tags", "focus", "qty", "notes", "logged_at",
     )
-    val CATALOG_HEADER = listOf("name", "type", "created_at", "last_used", "uses")
+    val CATALOG_HEADER =
+        listOf("name", "type", "equipment", "created_at", "last_used", "uses")
     val FOOD_CATALOG_HEADER =
-        listOf("name", "purpose", "scale", "tags", "created_at", "last_used", "uses")
+        listOf("name", "purpose", "scale", "tags", "focus", "created_at", "last_used", "uses")
     val SETTINGS_HEADER = listOf("key", "value")
     val SLEEP_HEADER = listOf("id", "date", "duration_min", "quality", "notes", "logged_at")
     val STRESS_HEADER = listOf(
@@ -86,6 +87,12 @@ object CsvFormat {
             weight = r.double("weight"),
             unit = r.str("unit", Units.KG).ifBlank { Units.KG },
             bodyweight = r.bool("bodyweight"),
+            // Absent in files written before equipment existed. A set that said it
+            // carried bodyweight already answered the question; everything else is
+            // honestly unknown and reads as the default rather than guessing at a bar.
+            equipment = r.str("equipment").trim().ifBlank {
+                if (r.bool("bodyweight")) Equipment.BODYWEIGHT.name else ""
+            }.let(Equipment::fromName),
             notes = r.str("notes"),
             loggedAt = r.long("logged_at"),
         )
@@ -119,6 +126,7 @@ object CsvFormat {
             scale = FoodScale.parse(r.str("scale")),
             // Absent in files written before tags existed, which reads as "untagged".
             tags = FoodTag.parse(r.str("tags")),
+            focus = FoodFocus.fromName(r.str("focus")),
             qty = r.int("qty", 1).coerceAtLeast(1),
             notes = r.str("notes"),
             loggedAt = r.long("logged_at"),
@@ -174,6 +182,7 @@ object CsvFormat {
             name = name,
             kind = if (r.str("type").equals(Kind.CARDIO.name, ignoreCase = true)) Kind.CARDIO
             else Kind.STRENGTH,
+            equipment = Equipment.fromName(r.str("equipment")),
             createdAt = r.long("created_at"),
             lastUsed = parseDate(r.str("last_used")),
             useCount = r.int("uses"),
@@ -188,6 +197,7 @@ object CsvFormat {
             purpose = Purpose.fromName(r.str("purpose")),
             scale = FoodScale.parse(r.str("scale")),
             tags = FoodTag.parse(r.str("tags")),
+            focus = FoodFocus.fromName(r.str("focus")),
             createdAt = r.long("created_at"),
             lastUsed = parseDate(r.str("last_used")),
             useCount = r.int("uses"),
@@ -211,13 +221,21 @@ object CsvFormat {
             "overload_period_days" to settings.overloadPeriodDays.toString(),
             "weight_unit" to settings.weightUnit,
             "distance_unit" to settings.distanceUnit,
-            "weight_increment" to settings.weightIncrement.fmt(2),
             "rep_min" to settings.repMin.toString(),
             "rep_max" to settings.repMax.toString(),
             "bodyweight_rep_ceiling" to settings.bodyweightRepCeiling.toString(),
             "user_bodyweight_kg" to settings.userBodyweightKg.fmt(2),
             "dashboard_period" to settings.dashboardPeriod.name,
         ).forEach { (key, value) -> appendLine(Csv.row(key, value)) }
+
+        // Every equipment, including the ones left at their default. The file is read by
+        // people as well as by the CLI, and a list with gaps in it reads as a list of the
+        // ones that matter rather than as the whole set of steps the app will propose.
+        Equipment.entries.forEach { equipment ->
+            appendLine(
+                Csv.row(Equipment.incrementKey(equipment), settings.incrementFor(equipment).fmt(2))
+            )
+        }
     }
 
     /** Missing or unreadable values fall back to the defaults rather than failing. */
@@ -233,13 +251,39 @@ object CsvFormat {
             overloadPeriodDays = int("overload_period_days", base.overloadPeriodDays),
             weightUnit = unit("weight_unit", base.weightUnit, setOf(Units.KG, Units.LB)),
             distanceUnit = unit("distance_unit", base.distanceUnit, setOf(Units.KM, Units.MI)),
-            weightIncrement = num("weight_increment", base.weightIncrement),
+            increments = readIncrements(values, base),
             repMin = int("rep_min", base.repMin),
             repMax = int("rep_max", base.repMax),
             bodyweightRepCeiling = int("bodyweight_rep_ceiling", base.bodyweightRepCeiling),
             userBodyweightKg = num("user_bodyweight_kg", base.userBodyweightKg),
             dashboardPeriod = Period.fromName(values["dashboard_period"]),
         )
+    }
+
+    /**
+     * The per-equipment steps, and what to do about a file that predates them.
+     *
+     * `weight_increment` was one number for every piece of equipment in the gym, so a
+     * cable stack and a dumbbell rack had to share it. Where it is still the only thing a
+     * file says, it is honoured rather than dropped -- somebody who set it to 5 meant it
+     * -- and it applies to everything until they say otherwise per equipment. A file that
+     * never changed it from the old default is treated as having no opinion, so the
+     * per-equipment defaults can apply.
+     */
+    private fun readIncrements(values: Map<String, String>, base: Settings): Map<Equipment, Double> {
+        fun num(key: String): Double? = values[key]?.replace(',', '.')?.toDoubleOrNull()
+        val legacy = num("weight_increment")?.takeIf { it > 0.0 && !it.nearlyEquals(2.5) }
+        return Equipment.entries.mapNotNull { equipment ->
+            val step = num(Equipment.incrementKey(equipment))
+                ?: base.increments[equipment]
+                ?: legacy
+            // Only what was actually chosen. The file lists every equipment, including the
+            // ones still at their default, so reading it back has to drop those again or
+            // settings.csv would turn every default into an override the moment it was
+            // read -- and the defaults could never move afterwards.
+            step?.takeIf { it > 0.0 && !it.nearlyEquals(equipment.defaultIncrement) }
+                ?.let { equipment to it }
+        }.toMap()
     }
 
     // ------------------------------------------------------------------- writing
@@ -272,6 +316,7 @@ object CsvFormat {
                 Csv.row(
                     d.name,
                     d.kind.name,
+                    d.equipment.name,
                     d.createdAt.toString(),
                     d.lastUsed?.toString().orEmpty(),
                     d.useCount.toString(),
@@ -289,6 +334,7 @@ object CsvFormat {
                     d.purpose.name,
                     d.scale.level.toString(),
                     FoodTag.render(d.tags),
+                    d.focus.name,
                     d.createdAt.toString(),
                     d.lastUsed?.toString().orEmpty(),
                     d.useCount.toString(),
@@ -333,6 +379,7 @@ object CsvFormat {
         s.weight.fmt(2),
         s.unit,
         s.bodyweight.toString(),
+        s.equipment.name,
         Csv.clean(s.notes),
         s.loggedAt.toString(),
     )
@@ -408,6 +455,7 @@ object CsvFormat {
         f.purpose.name,
         f.scale.level.toString(),
         FoodTag.render(f.tags),
+        f.focus.name,
         f.qty.toString(),
         Csv.clean(f.notes),
         f.loggedAt.toString(),

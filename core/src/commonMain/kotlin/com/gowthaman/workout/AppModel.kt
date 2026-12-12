@@ -1,10 +1,12 @@
 package com.gowthaman.workout
 
 import com.gowthaman.workout.data.CardioEntry
+import com.gowthaman.workout.data.Equipment
 import com.gowthaman.workout.data.ExerciseDef
 import com.gowthaman.workout.data.ExerciseSession
 import com.gowthaman.workout.data.FoodDef
 import com.gowthaman.workout.data.FoodEntry
+import com.gowthaman.workout.data.FoodFocus
 import com.gowthaman.workout.data.FoodScale
 import com.gowthaman.workout.data.FoodTag
 import com.gowthaman.workout.data.Kind
@@ -16,6 +18,7 @@ import com.gowthaman.workout.data.Settings
 import com.gowthaman.workout.data.SleepNight
 import com.gowthaman.workout.data.SleepQuality
 import com.gowthaman.workout.data.StrengthSet
+import com.gowthaman.workout.data.nearlyEquals
 import com.gowthaman.workout.data.StressDef
 import com.gowthaman.workout.data.StressDirection
 import com.gowthaman.workout.data.StressEvent
@@ -310,8 +313,9 @@ class AppModel(
         reps: Int,
         weight: Double,
         bodyweight: Boolean,
+        equipment: Equipment = Equipment.DEFAULT,
         notes: String = "",
-    ) = repo.addStrengthSet(date, exercise, reps, weight, bodyweight, notes)
+    ) = repo.addStrengthSet(date, exercise, reps, weight, bodyweight, equipment, notes)
 
     fun updateSet(set: StrengthSet) = repo.updateStrengthSet(set)
 
@@ -340,9 +344,10 @@ class AppModel(
         purpose: Purpose,
         scale: FoodScale,
         tags: Set<FoodTag> = emptySet(),
+        focus: FoodFocus = FoodFocus.DEFAULT,
         qty: Int = 1,
         notes: String = "",
-    ) = repo.addFood(date, item, purpose, scale, tags, qty, notes)
+    ) = repo.addFood(date, item, purpose, scale, tags, focus, qty, notes)
 
     fun updateFood(entry: FoodEntry) = repo.updateFood(entry)
 
@@ -395,8 +400,21 @@ class AppModel(
 
     fun setDistanceUnit(unit: String) = prefs.update { it.copy(distanceUnit = unit) }
 
-    fun setWeightIncrement(value: Double) =
-        prefs.update { it.copy(weightIncrement = value.coerceIn(0.25, 50.0)) }
+    /**
+     * The step one piece of equipment goes up in.
+     *
+     * A step of zero would propose adding nothing for ever, so the floor is the smallest
+     * thing anybody stacks. Setting it back to its default removes the override rather
+     * than storing the same number again, which keeps settings.csv honest about what has
+     * actually been chosen.
+     */
+    fun setIncrement(equipment: Equipment, value: Double) = prefs.update { settings ->
+        val step = value.coerceIn(0.25, 50.0)
+        val next = settings.increments.toMutableMap()
+        if (step.nearlyEquals(equipment.defaultIncrement)) next.remove(equipment)
+        else next[equipment] = step
+        settings.copy(increments = next)
+    }
 
     fun setRepRange(min: Int, max: Int) = prefs.update {
         val lo = min.coerceIn(1, 100)

@@ -1,5 +1,6 @@
 package com.gowthaman.workout.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,6 +23,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material3.HorizontalDivider
@@ -47,24 +50,54 @@ import kotlinx.datetime.DayOfWeek
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gowthaman.workout.AppModel
+import com.gowthaman.workout.data.Equipment
+import com.gowthaman.workout.data.Settings
 import com.gowthaman.workout.data.Units
 import com.gowthaman.workout.data.shortLabel
 import com.gowthaman.workout.data.fmt
 
+/**
+ * Which page of Settings you are on.
+ *
+ * Settings was one scrolling column, and every new thing the app learned to do made it
+ * longer: units, the overload window, a rep range, reminders, a lock, and then a step for
+ * each of nine kinds of equipment. Past a certain length a settings page stops being a
+ * list of what you can change and becomes something to scroll past looking for one thing.
+ *
+ * So the top level is the list, each row carrying what it is currently set to, and the
+ * controls live a tap away. [route] is what the navigator knows this page as; the pages
+ * themselves are below.
+ */
+enum class SettingsPage(val route: String, val title: String) {
+    DATA("settings/data", "Data folder"),
+    TRAINING("settings/training", "Training"),
+    REMINDERS("settings/reminders", "Reminders"),
+    LOCK("settings/lock", "Lock"),
+    ABOUT("settings/about", "About");
+
+    companion object {
+        fun fromRoute(route: String?): SettingsPage? = entries.firstOrNull { it.route == route }
+    }
+}
+
+/**
+ * The index: what there is, and what it is set to now.
+ *
+ * Every row says its current value, because the reason to open Settings is almost always
+ * to check one rather than to change it -- and a row that answers the question in place
+ * saves the trip.
+ */
 @Composable
-fun SettingsScreen(vm: AppModel, onOpenGuide: () -> Unit) {
+fun SettingsScreen(vm: AppModel, onOpen: (SettingsPage) -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val reminders by vm.reminders.collectAsStateWithLifecycle()
     val lockEnabled by vm.lockEnabled.collectAsStateWithLifecycle()
     val sets by vm.strength.collectAsStateWithLifecycle()
     val cardio by vm.cardio.collectAsStateWithLifecycle()
-
-    var confirmChangeFolder by remember { mutableStateOf<String?>(null) }
-
-    val pickFolder = rememberFolderPicker { location -> confirmChangeFolder = location }
 
     Column(
         Modifier
@@ -75,171 +108,149 @@ fun SettingsScreen(vm: AppModel, onOpenGuide: () -> Unit) {
     ) {
         Text("Settings", style = MaterialTheme.typography.titleLarge)
 
-        // ------------------------------------------------------------- folder
-        SectionCard(title = "data folder") {
-            Text(
-                settings.folderUri?.let { prettyFolder(it) } ?: "Not set",
-                style = MaterialTheme.typography.bodyMedium,
+        SectionCard(title = "settings") {
+            SettingsRow(
+                page = SettingsPage.DATA,
+                summary = settings.folderUri?.let { prettyFolder(it) } ?: "Not set",
+                onOpen = onOpen,
             )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "${sets.size} sets and ${cardio.size} cardio sessions, stored as one CSV per " +
-                    "month. Sync this folder with Syncthing, Dropbox or Nextcloud and the same " +
-                    "files open on your laptop — README.md in the folder documents the columns, " +
-                    "and analyze.py is a ready-made pandas summary.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            HorizontalDivider()
+            SettingsRow(
+                page = SettingsPage.TRAINING,
+                summary = "${settings.weightUnit} · ${settings.overloadLabel.lowercase()} · " +
+                    "${settings.repMin}-${settings.repMax} reps",
+                onOpen = onOpen,
             )
-            Spacer(Modifier.height(12.dp))
-            ChipFlow {
-                FilledTonalButton(onClick = pickFolder) {
-                    Text("Change folder", maxLines = 1)
-                }
-                OutlinedButton(onClick = vm::refresh) { Text("Reload", maxLines = 1) }
-            }
-        }
-
-        // ---------------------------------------------------------- overload
-        SectionCard(title = "progressive overload") {
-            Text(
-                "How often the app asks you to step up. Inside the window it suggests repeating " +
-                    "your last session instead, which is how the load actually sticks.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            HorizontalDivider()
+            SettingsRow(
+                page = SettingsPage.REMINDERS,
+                summary = when {
+                    !reminders.enabled -> "Off"
+                    reminders.active.isEmpty() -> "On, none scheduled"
+                    else -> "${reminders.active.size} scheduled"
+                },
+                onOpen = onOpen,
             )
-            Spacer(Modifier.height(12.dp))
-            ChipFlow {
-                listOf(7 to "7 days", 15 to "15 days", 30 to "Monthly")
-                    .forEach { (days, label) ->
-                        FilterChip(
-                            selected = settings.overloadPeriodDays == days,
-                            onClick = { vm.setOverloadPeriod(days) },
-                            label = { Text(label, maxLines = 1) },
-                        )
-                    }
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            NumberSetting(
-                label = "Weight increment",
-                value = settings.weightIncrement.fmt(2),
-                suffix = settings.weightUnit,
-                help = "The smallest jump you can actually load. 2.5 kg for a barbell, 1 kg or " +
-                    "less for dumbbells and machines.",
-                decimal = true,
-                onCommit = { it.toNumberOrNull()?.let(vm::setWeightIncrement) },
+            HorizontalDivider()
+            SettingsRow(
+                page = SettingsPage.LOCK,
+                summary = if (lockEnabled) "On" else "Off",
+                onOpen = onOpen,
             )
-
-            Spacer(Modifier.height(12.dp))
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                NumberSetting(
-                    label = "Rep range low",
-                    value = settings.repMin.toString(),
-                    modifier = Modifier.weight(1f),
-                    onCommit = { it.toIntOrNull()?.let { v -> vm.setRepRange(v, settings.repMax) } },
-                )
-                NumberSetting(
-                    label = "Rep range high",
-                    value = settings.repMax.toString(),
-                    modifier = Modifier.weight(1f),
-                    onCommit = { it.toIntOrNull()?.let { v -> vm.setRepRange(settings.repMin, v) } },
-                )
-            }
-            Text(
-                "Double progression: reps climb to ${settings.repMax}, then the weight goes up " +
-                    "${settings.weightIncrement.fmt(2)} ${settings.weightUnit} and reps reset to " +
-                    "${settings.repMin}.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 6.dp),
+            HorizontalDivider()
+            SettingsRow(
+                page = SettingsPage.ABOUT,
+                summary = "${sets.size} sets · ${cardio.size} cardio sessions",
+                onOpen = onOpen,
             )
-
-            Spacer(Modifier.height(12.dp))
-
-            NumberSetting(
-                label = "Bodyweight rep ceiling",
-                value = settings.bodyweightRepCeiling.toString(),
-                help = "For pull-ups, dips and the like: once a set passes this many reps, the " +
-                    "app suggests adding weight instead of more reps.",
-                onCommit = { it.toIntOrNull()?.let(vm::setBodyweightCeiling) },
-            )
-        }
-
-        // ------------------------------------------------------------- units
-        SectionCard(title = "units") {
-            Text("Weight", style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.height(6.dp))
-            ChipFlow {
-                FilterChip(
-                    selected = settings.weightUnit == Units.KG,
-                    onClick = { vm.setWeightUnit(Units.KG) },
-                    label = { Text("Kilograms", maxLines = 1) },
-                )
-                FilterChip(
-                    selected = settings.weightUnit == Units.LB,
-                    onClick = { vm.setWeightUnit(Units.LB) },
-                    label = { Text("Pounds", maxLines = 1) },
-                )
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            Text("Distance", style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.height(6.dp))
-            ChipFlow {
-                FilterChip(
-                    selected = settings.distanceUnit == Units.KM,
-                    onClick = { vm.setDistanceUnit(Units.KM) },
-                    label = { Text("Kilometres", maxLines = 1) },
-                )
-                FilterChip(
-                    selected = settings.distanceUnit == Units.MI,
-                    onClick = { vm.setDistanceUnit(Units.MI) },
-                    label = { Text("Miles", maxLines = 1) },
-                )
-            }
-
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "Each row keeps the unit it was entered with, so switching never rewrites your " +
-                    "history — old entries are converted for display.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        // ---------------------------------------------------------- bodyweight
-        SectionCard(title = "you") {
-            NumberSetting(
-                label = "Body weight",
-                value = settings.userBodyweightKg.takeIf { it > 0 }?.fmt(1) ?: "",
-                suffix = "kg",
-                help = "Optional. When set, bodyweight exercises contribute real tonnage to your " +
-                    "volume charts instead of just rep counts.",
-                decimal = true,
-                onCommit = { vm.setUserBodyweight(it.toNumberOrNull() ?: 0.0) },
-            )
-        }
-
-        ReminderCard(vm = vm, settings = reminders)
-
-        LockCard(enabled = lockEnabled, onChange = vm::setLockEnabled)
-
-        SectionCard(title = "about") {
-            Text(
-                "Uncomplicated keeps everything on your device, in files you own. There is no " +
-                    "account, no network access and no database — just CSV in the folder you " +
-                    "picked.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(12.dp))
-            FilledTonalButton(onClick = onOpenGuide) { Text("How it works") }
         }
 
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun SettingsRow(page: SettingsPage, summary: String, onOpen: (SettingsPage) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onOpen(page) }
+            .padding(vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(page.title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                summary,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/**
+ * One page of settings, under its own title and back arrow.
+ *
+ * A single entry point rather than five exported screens: the navigator has one route
+ * pattern to know about, and which page is which stays in this file with the pages.
+ */
+@Composable
+fun SettingsDetailScreen(
+    vm: AppModel,
+    page: SettingsPage,
+    onBack: () -> Unit,
+    onOpenGuide: () -> Unit,
+) {
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 4.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SmallIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack)
+            Spacer(Modifier.width(6.dp))
+            Text(page.title, style = MaterialTheme.typography.titleMedium)
+        }
+        HorizontalDivider()
+
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            when (page) {
+                SettingsPage.DATA -> DataFolderPage(vm)
+                SettingsPage.TRAINING -> TrainingPage(vm)
+                SettingsPage.REMINDERS -> RemindersPage(vm)
+                SettingsPage.LOCK -> LockPage(vm)
+                SettingsPage.ABOUT -> AboutPage(onOpenGuide)
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun DataFolderPage(vm: AppModel) {
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val sets by vm.strength.collectAsStateWithLifecycle()
+    val cardio by vm.cardio.collectAsStateWithLifecycle()
+
+    var confirmChangeFolder by remember { mutableStateOf<String?>(null) }
+    val pickFolder = rememberFolderPicker { location -> confirmChangeFolder = location }
+
+    SectionCard(title = "data folder") {
+        Text(
+            settings.folderUri?.let { prettyFolder(it) } ?: "Not set",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "${sets.size} sets and ${cardio.size} cardio sessions, stored as one CSV per " +
+                "month. Sync this folder with Syncthing, Dropbox or Nextcloud and the same " +
+                "files open on your laptop — README.md in the folder documents the columns, " +
+                "and analyze.py is a ready-made pandas summary.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(12.dp))
+        ChipFlow {
+            FilledTonalButton(onClick = pickFolder) {
+                Text("Change folder", maxLines = 1)
+            }
+            OutlinedButton(onClick = vm::refresh) { Text("Reload", maxLines = 1) }
+        }
     }
 
     confirmChangeFolder?.let { uri ->
@@ -264,6 +275,188 @@ fun SettingsScreen(vm: AppModel, onOpenGuide: () -> Unit) {
                 TextButton(onClick = { confirmChangeFolder = null }) { Text("Cancel") }
             },
         )
+    }
+}
+
+@Composable
+private fun TrainingPage(vm: AppModel) {
+    val settings by vm.settings.collectAsStateWithLifecycle()
+
+    SectionCard(title = "units") {
+        Text("Weight", style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.height(6.dp))
+        ChipFlow {
+            FilterChip(
+                selected = settings.weightUnit == Units.KG,
+                onClick = { vm.setWeightUnit(Units.KG) },
+                label = { Text("Kilograms", maxLines = 1) },
+            )
+            FilterChip(
+                selected = settings.weightUnit == Units.LB,
+                onClick = { vm.setWeightUnit(Units.LB) },
+                label = { Text("Pounds", maxLines = 1) },
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        Text("Distance", style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.height(6.dp))
+        ChipFlow {
+            FilterChip(
+                selected = settings.distanceUnit == Units.KM,
+                onClick = { vm.setDistanceUnit(Units.KM) },
+                label = { Text("Kilometres", maxLines = 1) },
+            )
+            FilterChip(
+                selected = settings.distanceUnit == Units.MI,
+                onClick = { vm.setDistanceUnit(Units.MI) },
+                label = { Text("Miles", maxLines = 1) },
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "Each row keeps the unit it was entered with, so switching never rewrites your " +
+                "history — old entries are converted for display.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+
+    SectionCard(title = "progressive overload") {
+        Text(
+            "How often the app asks you to step up. Inside the window it suggests repeating " +
+                "your last session instead, which is how the load actually sticks.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(12.dp))
+        ChipFlow {
+            listOf(7 to "7 days", 15 to "15 days", 30 to "Monthly")
+                .forEach { (days, label) ->
+                    FilterChip(
+                        selected = settings.overloadPeriodDays == days,
+                        onClick = { vm.setOverloadPeriod(days) },
+                        label = { Text(label, maxLines = 1) },
+                    )
+                }
+        }
+
+        Spacer(Modifier.height(16.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            NumberSetting(
+                label = "Rep range low",
+                value = settings.repMin.toString(),
+                modifier = Modifier.weight(1f),
+                onCommit = { it.toIntOrNull()?.let { v -> vm.setRepRange(v, settings.repMax) } },
+            )
+            NumberSetting(
+                label = "Rep range high",
+                value = settings.repMax.toString(),
+                modifier = Modifier.weight(1f),
+                onCommit = { it.toIntOrNull()?.let { v -> vm.setRepRange(settings.repMin, v) } },
+            )
+        }
+        Text(
+            "Double progression: reps climb to ${settings.repMax}, then the weight goes up " +
+                "one step and reps reset to ${settings.repMin}.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        NumberSetting(
+            label = "Bodyweight rep ceiling",
+            value = settings.bodyweightRepCeiling.toString(),
+            help = "For pull-ups, dips and the like: once a set passes this many reps, the " +
+                "app suggests adding weight instead of more reps.",
+            onCommit = { it.toIntOrNull()?.let(vm::setBodyweightCeiling) },
+        )
+    }
+
+    EquipmentStepsCard(vm = vm, settings = settings)
+
+    SectionCard(title = "you") {
+        NumberSetting(
+            label = "Body weight",
+            value = settings.userBodyweightKg.takeIf { it > 0 }?.fmt(1) ?: "",
+            suffix = "kg",
+            help = "Optional. When set, bodyweight exercises contribute real tonnage to your " +
+                "volume charts instead of just rep counts.",
+            decimal = true,
+            onCommit = { vm.setUserBodyweight(it.toNumberOrNull() ?: 0.0) },
+        )
+    }
+}
+
+/**
+ * One step per piece of equipment.
+ *
+ * There used to be a single "weight increment", which had to be wrong for something: a
+ * dumbbell rack that goes up in 2.5s and a cable stack that goes up in 5s cannot share a
+ * number, and the app kept proposing weights the gym could not be set to. The step belongs
+ * to the hardware, so there is one per piece of it.
+ *
+ * Nine fields is more than a settings page should ask anybody to fill in, which is why
+ * none of them have to be: each starts at what that equipment usually steps in, and typing
+ * over one is how your gym gets described. Setting one back to its default forgets it
+ * again rather than storing the same number.
+ */
+@Composable
+private fun EquipmentStepsCard(vm: AppModel, settings: Settings) {
+    SectionCard(title = "weight steps") {
+        Text(
+            "What each piece of equipment goes up in at your gym. The log screen steps the " +
+                "weight field by this, and the overload suggestion never proposes a jump " +
+                "smaller than the smallest plate you have.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(12.dp))
+
+        Equipment.entries.forEachIndexed { index, equipment ->
+            if (index > 0) Spacer(Modifier.height(10.dp))
+            NumberSetting(
+                label = equipment.label,
+                value = settings.incrementFor(equipment).fmt(2),
+                suffix = settings.weightUnit,
+                decimal = true,
+                onCommit = { typed ->
+                    typed.toNumberOrNull()?.let { vm.setIncrement(equipment, it) }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun RemindersPage(vm: AppModel) {
+    val reminders by vm.reminders.collectAsStateWithLifecycle()
+    ReminderCard(vm = vm, settings = reminders)
+}
+
+@Composable
+private fun LockPage(vm: AppModel) {
+    val lockEnabled by vm.lockEnabled.collectAsStateWithLifecycle()
+    LockCard(enabled = lockEnabled, onChange = vm::setLockEnabled)
+}
+
+@Composable
+private fun AboutPage(onOpenGuide: () -> Unit) {
+    SectionCard(title = "about") {
+        Text(
+            "Uncomplicated keeps everything on your device, in files you own. There is no " +
+                "account, no network access and no database — just CSV in the folder you " +
+                "picked.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(12.dp))
+        FilledTonalButton(onClick = onOpenGuide) { Text("How it works") }
     }
 }
 

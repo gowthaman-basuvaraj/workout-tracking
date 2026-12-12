@@ -21,9 +21,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gowthaman.workout.AppModel
 import com.gowthaman.workout.data.FoodScale
+import com.gowthaman.workout.data.Kind
+import com.gowthaman.workout.data.Settings
 import com.gowthaman.workout.data.Period
 import com.gowthaman.workout.data.SleepQuality
 import com.gowthaman.workout.data.agoLabel
@@ -53,6 +59,23 @@ import kotlin.math.roundToInt
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
 
+/**
+ * What you have done lately, one kind at a time.
+ *
+ * This was a single column of every card the app can draw: volume, overload, records,
+ * cardio, most logged, sleep, stress, food, top foods, totals. Each one was fine and the
+ * page was not -- everything below the fold was reached by scrolling past the things
+ * above it, so the sections nobody scrolled to might as well not have existed.
+ *
+ * The split is by kind, using the same five-segment control the log screen uses to choose
+ * what is being logged. It is a vocabulary the app already has, and the question is the
+ * same shape in both places.
+ *
+ * What does not move is the summary above it. The streak, the days trained, the sets and
+ * the volume are about the whole log rather than one kind of it, and they are what
+ * somebody opens this page to see -- putting them inside a segment would mean choosing a
+ * tab to find out whether you trained this week.
+ */
 @Composable
 fun DashboardScreen(
     vm: AppModel,
@@ -63,6 +86,11 @@ fun DashboardScreen(
     val unit = settings.weightUnit
     val period = data.period
     val share = rememberSharer()
+
+    // Saveable: a rotation should not send you back to Strength from the food panel you
+    // were reading. Fixed declaration order rather than the log screen's most-used-first,
+    // because a reporting page whose tabs move about is one you have to read twice.
+    var kind by rememberSaveable(stateSaver = KindSaver) { mutableStateOf(Kind.STRENGTH) }
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -137,6 +165,52 @@ fun DashboardScreen(
                 )
             }
         }
+
+        item {
+            KindSelector(order = Kind.entries, selected = kind, onSelect = { kind = it })
+        }
+
+        when (kind) {
+            Kind.STRENGTH -> strengthPanel(data, settings, unit, period, onOpenExercise)
+            Kind.CARDIO -> cardioPanel(data, settings, period)
+            Kind.FOOD -> foodPanel(data, period)
+            Kind.SLEEP -> sleepPanel(data, period)
+            Kind.STRESS -> stressPanel(data, period)
+        }
+
+        item {
+            TotalsFooter(data = data)
+        }
+    }
+}
+
+/**
+ * Nothing of this kind in the window.
+ *
+ * Per panel rather than per page: "no sleep logged" and "nothing logged at all" are
+ * different facts, and the second one is answered above this.
+ */
+private fun LazyListScope.emptyPanel(kind: Kind, period: Period) {
+    item {
+        EmptyState(
+            title = "No ${kind.label.lowercase()} in the ${period.windowLabel}",
+            body = "Log some and this fills up. The other four are unaffected — each " +
+                "reports on its own kind.",
+        )
+    }
+}
+
+private fun LazyListScope.strengthPanel(
+    data: Dashboard,
+    settings: Settings,
+    unit: String,
+    period: Period,
+    onOpenExercise: (String) -> Unit,
+) {
+    if (data.setsThisPeriod == 0 && data.overloadDue.isEmpty()) {
+        emptyPanel(Kind.STRENGTH, period)
+        return
+    }
 
         if (data.buckets.any { it.volume > 0 }) {
             item {
@@ -233,6 +307,54 @@ fun DashboardScreen(
             }
         }
 
+        if (data.topExercises.isNotEmpty()) {
+            item {
+                SectionCard(title = "most logged · ${period.windowLabel}") {
+                    val max = data.topExercises.maxOf { it.second }
+                    data.topExercises.forEach { (name, count) ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenExercise(name) }
+                                .padding(vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            // A proportional bar reads faster than the bare number.
+                            Box(
+                                Modifier
+                                    .width(64.dp)
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Box(
+                                    Modifier
+                                        .fillMaxHeight()
+                                        .fillMaxWidth(count / max.toFloat())
+                                        .background(MaterialTheme.colorScheme.primary)
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            NumberText("$count")
+                        }
+                    }
+                }
+            }
+        }
+}
+
+private fun LazyListScope.cardioPanel(data: Dashboard, settings: Settings, period: Period) {
+    if (data.cardioSessions <= 0) {
+        emptyPanel(Kind.CARDIO, period)
+        return
+    }
+
         if (data.cardioSessions > 0) {
             item {
                 SectionCard(title = "cardio · ${period.windowLabel}") {
@@ -274,65 +396,31 @@ fun DashboardScreen(
                 }
             }
         }
+}
 
-        if (data.topExercises.isNotEmpty()) {
-            item {
-                SectionCard(title = "most logged · ${period.windowLabel}") {
-                    val max = data.topExercises.maxOf { it.second }
-                    data.topExercises.forEach { (name, count) ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable { onOpenExercise(name) }
-                                .padding(vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                name,
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            // A proportional bar reads faster than the bare number.
-                            Box(
-                                Modifier
-                                    .width(64.dp)
-                                    .height(6.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(MaterialTheme.colorScheme.outlineVariant)
-                            ) {
-                                Box(
-                                    Modifier
-                                        .fillMaxHeight()
-                                        .fillMaxWidth(count / max.toFloat())
-                                        .background(MaterialTheme.colorScheme.primary)
-                                )
-                            }
-                            Spacer(Modifier.width(10.dp))
-                            NumberText("$count")
-                        }
-                    }
-                }
-            }
-        }
-
-        if (data.hasSleep) {
-            item { SleepCard(data = data) }
-        }
-
-        if (data.hasStress) {
-            item { StressCard(data = data) }
-        }
-
-        if (data.hasFood) {
-            item { FoodCard(data = data) }
-            item { TopFoodsCard(data = data) }
-        }
-
-        item {
-            TotalsFooter(data = data)
-        }
+private fun LazyListScope.foodPanel(data: Dashboard, period: Period) {
+    if (!data.hasFood) {
+        emptyPanel(Kind.FOOD, period)
+        return
     }
+    item { FoodCard(data = data) }
+    item { TopFoodsCard(data = data) }
+}
+
+private fun LazyListScope.sleepPanel(data: Dashboard, period: Period) {
+    if (!data.hasSleep) {
+        emptyPanel(Kind.SLEEP, period)
+        return
+    }
+    item { SleepCard(data = data) }
+}
+
+private fun LazyListScope.stressPanel(data: Dashboard, period: Period) {
+    if (!data.hasStress) {
+        emptyPanel(Kind.STRESS, period)
+        return
+    }
+    item { StressCard(data = data) }
 }
 
 @Composable
@@ -603,6 +691,23 @@ private fun FoodCard(data: Dashboard) {
 
         Spacer(Modifier.height(14.dp))
         ScaleMixBar(mix = data.foodScaleMix, total = data.foodCount)
+
+        val focusMix = data.foodFocusMix.filter { it.second > 0 }
+        if (focusMix.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                focusMix.sortedByDescending { it.second }
+                    .joinToString("  ·  ") { (focus, count) -> "${focus.label} $count" },
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            // Unlike the tags below, every item has exactly one of these, so this line
+            // does add up to the total and does not need a coverage note.
+            Text(
+                "what they were for",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
 
         if (data.foodTagMix.isNotEmpty()) {
             Spacer(Modifier.height(12.dp))

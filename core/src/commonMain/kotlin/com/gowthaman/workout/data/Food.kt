@@ -97,6 +97,39 @@ enum class FoodTag(val label: String) {
     }
 }
 
+/**
+ * What the item was mostly for, in macro terms, as one answer rather than a breakdown.
+ *
+ * Deliberately a single choice out of five, and deliberately coarse. Dal is protein and
+ * fibre and carbohydrate, and saying so in percentages is nutrition tracking -- which this
+ * app has promised, in the folder README and on the dashboard, not to become. One label
+ * answers the only question a log can honestly answer: what was this for. [BALANCED] is
+ * the answer for a plate rather than an item, and it is the default, because most meals
+ * are not about one thing.
+ *
+ * Sits next to [FoodTag] rather than replacing it. Tags are what was in it -- plants,
+ * egg, dairy, meat -- and this is what it was for; a paneer roll is DAIRY and PLANTS and
+ * eaten for PROTEIN.
+ */
+enum class FoodFocus(val label: String) {
+    PROTEIN("Protein"),
+    CARBS("Carbs"),
+    FATS("Fats"),
+    FIBRE("Fibre"),
+    BALANCED("Balanced");
+
+    companion object {
+        val DEFAULT = BALANCED
+
+        /** Tolerant of the other spelling, which is the one half the internet uses. */
+        fun fromName(name: String?): FoodFocus {
+            val raw = name?.trim().orEmpty()
+            if (raw.equals("fiber", ignoreCase = true)) return FIBRE
+            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: DEFAULT
+        }
+    }
+}
+
 /** One thing eaten or drunk, on one day. */
 data class FoodEntry(
     val id: String,
@@ -106,6 +139,8 @@ data class FoodEntry(
     val scale: FoodScale,
     /** Optional and possibly empty: not every item is worth describing. */
     val tags: Set<FoodTag> = emptySet(),
+    /** What it was mostly for. [FoodFocus.BALANCED] when it was not for any one thing. */
+    val focus: FoodFocus = FoodFocus.DEFAULT,
     /** Occurrences, not portions — "two coffees", never "180 grams". */
     val qty: Int = 1,
     val notes: String = "",
@@ -115,14 +150,15 @@ data class FoodEntry(
 /**
  * An entry in the auto-populated food catalog.
  *
- * [purpose], [scale] and [tags] are the remembered defaults for this item, which is what
- * makes logging the same coffee for the hundredth time a single tap.
+ * [purpose], [scale], [tags] and [focus] are the remembered defaults for this item, which
+ * is what makes logging the same coffee for the hundredth time a single tap.
  */
 data class FoodDef(
     val name: String,
     val purpose: Purpose = Purpose.DEFAULT,
     val scale: FoodScale = FoodScale.DEFAULT,
     val tags: Set<FoodTag> = emptySet(),
+    val focus: FoodFocus = FoodFocus.DEFAULT,
     val createdAt: Long = 0L,
     val lastUsed: LocalDate? = null,
     val useCount: Int = 0,

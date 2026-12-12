@@ -92,9 +92,9 @@ private val GUIDE: List<GuideSection> = listOf(
                     "the second time you log something it is one tap."
             ),
             para(
-                "The button at the bottom of the form is what saves it. Done at the top " +
-                    "only closes the screen — if you have filled in a form and not saved " +
-                    "it, Done says so before it leaves."
+                "One button saves it, and it is the only button on the screen that writes " +
+                    "anything. The back arrow leaves without saving, and says so first if " +
+                    "you have typed a name and logged nothing against it."
             ),
             para(
                 "Every save confirms what it saved, and the form clears itself ready for " +
@@ -128,9 +128,16 @@ private val GUIDE: List<GuideSection> = listOf(
                     "adding load.",
             ),
             para(
+                "Each set also records what it was done on — barbell, dumbbell, cable, " +
+                    "machine and the rest — and that is what decides the size of the step. " +
+                    "A cable stack that only moves in 5s is never asked for 2.5. The " +
+                    "exercise remembers what you last used, so it is a tap at most."
+            ),
+            para(
                 "The clock runs from your last improvement rather than your last session, " +
                     "so a missed week does not quietly reset your progression. The window, " +
-                    "the increment and the rep range are all in Settings."
+                    "the rep range and a step for each piece of equipment are all in " +
+                    "Settings, under Training."
             ),
             para("Use is a suggestion, not an instruction. Type whatever you actually did."),
         ),
@@ -153,6 +160,12 @@ private val GUIDE: List<GuideSection> = listOf(
                     "— and where it sat on a three-point scale: healthy, everyday, " +
                     "indulgent. That is the whole schema. No calories, no macros, no " +
                     "portion weights, no barcode scanner."
+            ),
+            para(
+                "And what it was mostly for: protein, carbs, fats, fibre, or balanced. One " +
+                    "answer, not a breakdown — dal is three of those at once, and saying " +
+                    "so in percentages would be the nutrition tracking this log does not " +
+                    "do. Balanced is the honest answer for a plate rather than an item."
             ),
             para(
                 "Optionally what was in it: plants, egg, dairy, meat, as many as apply. " +
@@ -227,6 +240,18 @@ private val GUIDE: List<GuideSection> = listOf(
                     "re-scopes to it. Windows are rolling (\"the last 30 days\"), not " +
                     "calendar-aligned, so the comparison against the previous window is " +
                     "always like-for-like and the page never looks empty on the 1st."
+            ),
+            para(
+                "Underneath the headline numbers is the same five-way selector the log " +
+                    "screen uses, and it does the same job here: strength, cardio, food, " +
+                    "sleep and stress each get the page to themselves rather than a card " +
+                    "somewhere down a column nobody scrolls to the end of."
+            ),
+            para(
+                "The streak, the days trained, the sets and the volume stay above it. " +
+                    "They are about the whole log rather than one kind of it, and having " +
+                    "to pick a tab to find out whether you trained this week would be a " +
+                    "strange way to be asked."
             ),
             para(
                 "Three things ignore the window on purpose: the streak and the all-time " +

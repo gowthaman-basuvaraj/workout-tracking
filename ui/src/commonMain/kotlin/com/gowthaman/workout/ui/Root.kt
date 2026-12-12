@@ -110,8 +110,12 @@ fun Root(vm: AppModel) {
             if (currentRoute == null || !currentRoute.startsWith(Routes.LOG)) {
                 NavigationBar {
                     Tab.entries.forEach { tab ->
-                        val selected = backStack?.destination?.hierarchy
-                            ?.any { it.route == tab.route } == true
+                        // Also while a page under the tab is open: "settings/training"
+                        // is still Settings, and a tab bar that unlights itself when you
+                        // open something is a tab bar saying you have left.
+                        val selected = backStack?.destination?.hierarchy?.any {
+                            it.route == tab.route || it.route?.startsWith("${tab.route}/") == true
+                        } == true
                         NavigationBarItem(
                             selected = selected,
                             onClick = {
@@ -162,7 +166,21 @@ fun Root(vm: AppModel) {
             }
 
             composable(Tab.SETTINGS.route) {
-                SettingsScreen(vm = vm, onOpenGuide = { nav.navigate(Routes.GUIDE) })
+                SettingsScreen(vm = vm, onOpen = { page -> nav.navigate(page.route) })
+            }
+
+            // One composable per page rather than one route with an argument: the tab bar
+            // highlights by route hierarchy, and a settings page has to still look like
+            // Settings while it is open.
+            SettingsPage.entries.forEach { page ->
+                composable(page.route) {
+                    SettingsDetailScreen(
+                        vm = vm,
+                        page = page,
+                        onBack = { nav.popBackStack() },
+                        onOpenGuide = { nav.navigate(Routes.GUIDE) },
+                    )
+                }
             }
 
             composable(Routes.GUIDE) {

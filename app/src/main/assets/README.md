@@ -11,7 +11,7 @@ Nextcloud or anything else that syncs files, and safe to read with pandas / R / 
 | `cardio-YYYY-MM.csv`   | One row per **cardio session**, for that calendar month     |
 | `food-YYYY-MM.csv`     | One row per **food/drink logged**, for that calendar month |
 | `exercises.csv`        | The exercise catalog that drives the app's autocomplete    |
-| `foods.csv`            | The food catalog: each item's usual purpose, rating, tags  |
+| `foods.csv`            | The food catalog: each item's usual purpose, rating, focus |
 | `sleep-YYYY-MM.csv`    | One row per **night**, for that calendar month             |
 | `stress-YYYY-MM.csv`   | One row per **stress event**                               |
 | `stress.csv`           | The stress catalog, with each item's usual direction       |
@@ -32,11 +32,22 @@ file. That keeps sync conflicts small and localised.
 | `weight`     | float  | **Added** load. `0` for a pure bodyweight set                      |
 | `unit`       | string | `kg` or `lb` — recorded per row, exactly as entered                |
 | `bodyweight` | bool   | `true` when the movement carries bodyweight (pull-ups, dips, ...)  |
+| `equipment`  | string | What the load was on — see below                                   |
 | `notes`      | string | Free text, newlines stripped                                       |
 | `logged_at`  | int    | Unix epoch millis when the row was saved                           |
 
 A weighted pull-up is `bodyweight=true` with `weight=10`. A barbell squat is
 `bodyweight=false` with `weight=100`. A plain push-up is `bodyweight=true`, `weight=0`.
+
+`equipment` is one of `BARBELL`, `DUMBBELL`, `CABLE`, `MACHINE`, `SMITH`, `KETTLEBELL`,
+`BAND`, `BODYWEIGHT` or `OTHER`. It decides the step this exercise goes up in — a cable
+stack that only moves in 5s should never be asked for 2.5 — and the steps themselves are
+in `settings.csv`.
+
+`BODYWEIGHT` and the `bodyweight` column mean the same thing from different ends, and the
+app keeps them in step. Rows written before this column existed have no `equipment`: they
+read as `BODYWEIGHT` if `bodyweight` is true and `OTHER` otherwise, which is honest about
+what was never asked rather than guessing at a bar.
 
 ## cardio-YYYY-MM.csv
 
@@ -63,9 +74,16 @@ A log of *what* and *how*, deliberately not of calories or nutrients.
 | `purpose`   | string | `BREAKFAST`, `LUNCH`, `DINNER`, `SNACK` or `DRINK`           |
 | `scale`     | int    | `1` healthy, `2` everyday, `3` indulgent — the logger's call |
 | `tags`      | string | Pipe-joined, any of `PLANTS`, `EGG`, `DAIRY`, `MEAT`. May be empty |
+| `focus`     | string | `PROTEIN`, `CARBS`, `FATS`, `FIBRE` or `BALANCED`            |
 | `qty`       | int    | Occurrences, not portions. Two coffees at once is `2`        |
 | `notes`     | string | Free text                                                    |
 | `logged_at` | int    | Unix epoch millis when saved — a usable proxy for time of day|
+
+`focus` is one answer, not a breakdown: what the item was mostly for. Dal is protein and
+fibre and carbohydrate, and saying so in percentages would be the nutrition tracking this
+log does not do; `BALANCED` is the answer for a plate rather than an item, and the default.
+`tags` are what was in it, `focus` is what it was for — a paneer roll is `DAIRY|PLANTS`
+eaten for `PROTEIN`. Rows written before the column existed read as `BALANCED`.
 
 There are no calorie, macro or portion columns, and none are planned. The question this
 log answers is "how am I eating", not "how much".
@@ -77,6 +95,8 @@ log answers is "how am I eating", not "how much".
 | `name`       | string | Display name                                |
 | `purpose`    | string | Remembered default, from the latest entry   |
 | `scale`      | int    | Remembered default, from the latest entry   |
+| `tags`       | string | Remembered default, from the latest entry   |
+| `focus`      | string | Remembered default, from the latest entry   |
 | `created_at` | int    | Unix epoch millis of first use              |
 | `last_used`  | date   | Most recent day it appears in a log         |
 | `uses`       | int    | Total quantity logged                       |
@@ -140,6 +160,7 @@ Rebuilt from the logs, so deleting it loses nothing.
 |--------------|--------|--------------------------------------|
 | `name`       | string | Display name                         |
 | `type`       | string | `STRENGTH` or `CARDIO`               |
+| `equipment`  | string | Remembered default, from the latest set |
 | `created_at` | int    | Unix epoch millis of first use       |
 | `last_used`  | date   | Most recent day it appears in a log  |
 | `uses`       | int    | Number of sets / sessions logged     |
@@ -170,11 +191,18 @@ settings in the app.
 | `overload_period_days`   | 7, 15 or 30 — how often an overload is proposed       |
 | `weight_unit`            | `kg` or `lb`                                          |
 | `distance_unit`          | `km` or `mi`                                          |
-| `weight_increment`       | Smallest loadable step, in `weight_unit`              |
+| `increment_<equipment>`  | Step for that equipment, in `weight_unit` — nine of them |
 | `rep_min` / `rep_max`    | The double-progression rep window                     |
 | `bodyweight_rep_ceiling` | Reps past which bodyweight moves get added load       |
 | `user_bodyweight_kg`     | Optional; `0` when unset                              |
 | `dashboard_period`       | `WEEK`, `MONTH`, `QUARTER` or `YEAR`                  |
+
+There is one `increment_` key per equipment — `increment_barbell`, `increment_cable` and
+so on — and the file lists all of them, including the ones still at their default. It
+replaces the older single `weight_increment`, which had to be wrong for something: a
+dumbbell rack and a cable stack cannot share a number. A file that still carries
+`weight_increment` is read as "this applies to everything", unless it is the old default
+of 2.5, which is read as nobody having said anything.
 
 The first row has the key `_note` and restates the warning, so it is visible on opening
 the file. Unknown keys are ignored, and anything missing falls back to a default.

@@ -26,6 +26,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -41,6 +44,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.gowthaman.workout.data.Kind
 import com.gowthaman.workout.data.FoodScale
 import com.gowthaman.workout.data.SleepQuality
 import com.gowthaman.workout.data.StressDirection
@@ -503,5 +507,46 @@ fun SmallIconButton(
             modifier = Modifier.size(19.dp),
             tint = tint ?: MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+/**
+ * The five kinds, as one row of equal segments.
+ *
+ * Used twice: it chooses what you are logging on the log screen, and which kind the
+ * dashboard is reporting on. One control for "which of the five", in both places, because
+ * they are the same question asked about different things -- and the second screen using
+ * it is why it lives here rather than in either of them.
+ *
+ * It sat along the bottom of the log screen for a while, on the reasoning that logging is
+ * a one-handed job and the busiest thing should be nearest the thumb. That was true and
+ * still beside the point: down there it looked like the app's main navigation, which is
+ * four tabs and lives in exactly that position on every other screen, so people read it
+ * as "where am I" rather than "what am I logging".
+ *
+ * It keeps the navigation-bar treatment -- icon over label, pill behind the selected one
+ * -- because that part was never the problem. What it no longer does is sit where the
+ * app's real navigation sits.
+ *
+ * Equal segments rather than wrapped chips: five chips wrapped onto two rows, and a row
+ * that changes height as the order changes is worse than one that never moves.
+ */
+@Composable
+fun KindSelector(order: List<Kind>, selected: Kind, onSelect: (Kind) -> Unit) {
+    NavigationBar(
+        // Zero insets. This is no longer at the bottom of the screen, so the system
+        // navigation bar inset NavigationBar applies by default would be padding in
+        // the middle of the layout -- a gap under the icons with nothing below it.
+        windowInsets = WindowInsets(0, 0, 0, 0),
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        order.forEach { kind ->
+            NavigationBarItem(
+                selected = kind == selected,
+                onClick = { onSelect(kind) },
+                icon = { Icon(kind.glyph, contentDescription = null) },
+                label = { Text(kind.label, maxLines = 1) },
+            )
+        }
     }
 }

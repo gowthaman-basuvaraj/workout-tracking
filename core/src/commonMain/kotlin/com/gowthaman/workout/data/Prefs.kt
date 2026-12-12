@@ -74,12 +74,35 @@ class Prefs(private val store: KeyValueStore) {
         _reminders.value = next
     }
 
+    /**
+     * The steps this device has been told about.
+     *
+     * Zero means "not set" rather than "no step", because [KeyValueStore] has no notion of
+     * an absent float and a step of zero would propose adding nothing for ever. The old
+     * single `weight_increment` seeds every equipment when it was changed from the
+     * default, so an install that had it set to 5 keeps behaving as it did until the
+     * owner says otherwise per equipment.
+     */
+    private fun readIncrements(): Map<Equipment, Double> {
+        val legacy = store.getFloat(K_INCREMENT, 2.5f).toDouble().takeIf {
+            it > 0.0 && !it.nearlyEquals(2.5)
+        }
+        return Equipment.entries.mapNotNull { equipment ->
+            val stored = store.getFloat(Equipment.incrementKey(equipment), 0f).toDouble()
+            val step = stored.takeIf { it > 0.0 } ?: legacy
+            // Only overrides, like settings.csv: a stored value that matches the default
+            // is not a choice, and keeping it would pin the default in place for ever.
+            step?.takeIf { !it.nearlyEquals(equipment.defaultIncrement) }
+                ?.let { equipment to it }
+        }.toMap()
+    }
+
     private fun read() = Settings(
         folderUri = store.getString(K_FOLDER, null),
         overloadPeriodDays = store.getInt(K_PERIOD, 7),
         weightUnit = store.getString(K_W_UNIT, Units.KG) ?: Units.KG,
         distanceUnit = store.getString(K_D_UNIT, Units.KM) ?: Units.KM,
-        weightIncrement = store.getFloat(K_INCREMENT, 2.5f).toDouble(),
+        increments = readIncrements(),
         repMin = store.getInt(K_REP_MIN, 8),
         repMax = store.getInt(K_REP_MAX, 12),
         bodyweightRepCeiling = store.getInt(K_BW_CEILING, 15),
@@ -94,7 +117,10 @@ class Prefs(private val store: KeyValueStore) {
             it.putInt(K_PERIOD, next.overloadPeriodDays)
             it.putString(K_W_UNIT, next.weightUnit)
             it.putString(K_D_UNIT, next.distanceUnit)
-            it.putFloat(K_INCREMENT, next.weightIncrement.toFloat())
+            Equipment.entries.forEach { equipment ->
+                val step = next.increments[equipment]
+                it.putFloat(Equipment.incrementKey(equipment), (step ?: 0f.toDouble()).toFloat())
+            }
             it.putInt(K_REP_MIN, next.repMin)
             it.putInt(K_REP_MAX, next.repMax)
             it.putInt(K_BW_CEILING, next.bodyweightRepCeiling)

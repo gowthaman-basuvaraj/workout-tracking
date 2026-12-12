@@ -119,6 +119,7 @@ object Catalog {
                 purpose = newest.purpose,
                 scale = newest.scale,
                 tags = newest.tags,
+                focus = newest.focus,
                 createdAt = existing?.createdAt?.takeIf { it > 0L } ?: rows.minOf { it.loggedAt },
                 lastUsed = rows.maxOf { it.date },
                 useCount = rows.sumOf { it.qty },
@@ -162,6 +163,9 @@ object Catalog {
             byKey[key] = ExerciseDef(
                 name = existing?.name ?: newest.exercise,
                 kind = Kind.STRENGTH,
+                // From the most recent set, not the first: moving an exercise onto a
+                // different implement should move the suggestion with it.
+                equipment = newest.equipment,
                 createdAt = existing?.createdAt?.takeIf { it > 0L } ?: rows.minOf { it.loggedAt },
                 lastUsed = rows.maxOf { it.date },
                 useCount = rows.size,

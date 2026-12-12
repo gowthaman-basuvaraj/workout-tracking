@@ -4,6 +4,8 @@ import com.gowthaman.workout.data.CardioEntry
 import com.gowthaman.workout.data.Catalog
 import com.gowthaman.workout.data.CsvFormat
 import com.gowthaman.workout.data.CsvFormat as Fmt
+import com.gowthaman.workout.data.Equipment
+import com.gowthaman.workout.data.FoodFocus
 import com.gowthaman.workout.data.FoodEntry
 import com.gowthaman.workout.data.FoodScale
 import com.gowthaman.workout.data.FoodTag
@@ -223,6 +225,9 @@ private fun logFood(args: Args, explicit: Boolean) {
         args.has("no-tags") -> emptySet()
         else -> known?.tags.orEmpty()
     }
+    val focus = FoodFocus.entries.firstOrNull { args.has(it.name.lowercase()) }
+        ?: known?.focus
+        ?: FoodFocus.DEFAULT
     val qty = (args.value("qty") ?: args.value("n"))?.toIntOrNull()?.coerceAtLeast(1) ?: 1
     val date = args.date()
 
@@ -233,6 +238,7 @@ private fun logFood(args: Args, explicit: Boolean) {
         purpose = purpose,
         scale = scale,
         tags = tags,
+        focus = focus,
         qty = qty,
         notes = args.value("note").orEmpty(),
         loggedAt = System.currentTimeMillis(),
@@ -251,7 +257,7 @@ private fun logFood(args: Args, explicit: Boolean) {
 }
 
 private fun describe(entry: FoodEntry): String =
-    "${entry.summary()}  -  ${entry.purpose.label} / ${entry.scale.label}" +
+    "${entry.summary()}  -  ${entry.purpose.label} / ${entry.scale.label} / ${entry.focus.label}" +
         if (entry.tags.isEmpty()) "" else "  (${FoodTag.labels(entry.tags)})"
 
 private fun onDate(date: LocalDate): String =
@@ -306,6 +312,16 @@ private fun logSet(args: Args) {
     val unit = args.value("unit") ?: folder.weightUnit()
     val date = args.date()
     val setCount = args.int("sets", 1).coerceAtLeast(1)
+
+    // Named outright, or whatever this exercise was last done on, or the default. The
+    // same order the app's form uses, so logging the same lift from either side agrees
+    // about what it was done on -- and --bw on its own is enough to mean bodyweight.
+    val knownExercise = folder.exerciseCatalog
+        .firstOrNull { catalogKey(it.name) == catalogKey(name) }
+    val equipment = Equipment.entries.firstOrNull { args.has(it.name.lowercase()) }
+        ?: if (bodyweight) Equipment.BODYWEIGHT else null
+        ?: knownExercise?.equipment
+        ?: Equipment.DEFAULT
     val already = folder.strength.count { it.date == date && catalogKey(it.exercise) == catalogKey(name) }
 
     val sets = (1..setCount).map { i ->
@@ -318,6 +334,7 @@ private fun logSet(args: Args) {
             weight = weight,
             unit = unit,
             bodyweight = bodyweight,
+            equipment = equipment,
             notes = args.value("note").orEmpty(),
             loggedAt = System.currentTimeMillis() + i,
         )
@@ -703,7 +720,9 @@ private fun showSettings(args: Args) {
     listOf(
         "overload window" to "every ${s.overloadPeriodDays} days",
         "rep range" to "${s.repMin} to ${s.repMax}",
-        "weight increment" to "${s.weightIncrement.fmt(2)} ${s.weightUnit}",
+        "weight steps" to Equipment.entries.joinToString("  ") { equipment ->
+            "${equipment.label.lowercase()} ${s.incrementFor(equipment).fmt(2)}"
+        },
         "bodyweight ceiling" to "${s.bodyweightRepCeiling} reps",
         "weight unit" to s.weightUnit,
         "distance unit" to s.distanceUnit,
@@ -815,6 +834,7 @@ unc food <name> [options]        log something you ate or drank
 OPTIONS
   -n, --n <count>    how many (default 1). Occurrences, not portions.
   --breakfast --lunch --dinner --snack --drink      override the purpose
+  --protein --carbs --fats --fibre --balanced       what it was mostly for
   --healthy --everyday --indulgent                  override the rating
   --plants --egg --dairy --meat                     what was in it, any number
   --no-tags          log it with no tags, ignoring the remembered ones

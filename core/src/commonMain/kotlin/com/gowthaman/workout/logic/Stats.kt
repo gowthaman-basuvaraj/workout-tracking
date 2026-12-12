@@ -3,6 +3,7 @@ package com.gowthaman.workout.logic
 import com.gowthaman.workout.data.CardioEntry
 import com.gowthaman.workout.data.ExerciseSession
 import com.gowthaman.workout.data.FoodEntry
+import com.gowthaman.workout.data.FoodFocus
 import com.gowthaman.workout.data.FoodScale
 import com.gowthaman.workout.data.FoodTag
 import com.gowthaman.workout.data.Period
@@ -91,6 +92,11 @@ data class Dashboard(
      */
     val foodTagMix: List<Pair<FoodTag, Int>> = emptyList(),
     val foodTaggedCount: Int = 0,
+    /**
+     * What the items were for. A mix rather than counts: every item has exactly one
+     * focus, so these do sum to [foodCount] and a share of the total is meaningful.
+     */
+    val foodFocusMix: List<Pair<FoodFocus, Int>> = emptyList(),
     val topFoods: List<Pair<String, Int>> = emptyList(),
     val cleanDayStreak: Int = 0,
     val lateNightSharePct: Int? = null,
@@ -223,6 +229,8 @@ object Stats {
                 .filter { it.second > 0 }
                 .sortedByDescending { it.second },
             foodTaggedCount = periodFood.filter { it.tags.isNotEmpty() }.sumOf { it.qty },
+            foodFocusMix = FoodFocus.entries
+                .map { focus -> focus to periodFood.filter { it.focus == focus }.sumOf { it.qty } },
             topFoods = periodFood
                 .groupBy { catalogKey(it.item) }.values
                 .map { rows -> rows.first().item to rows.sumOf { it.qty } }

@@ -57,6 +57,11 @@ import com.gowthaman.workout.data.ExerciseSession
 import com.gowthaman.workout.data.FoodDef
 import com.gowthaman.workout.data.FoodEntry
 import com.gowthaman.workout.data.FoodScale
+import com.gowthaman.workout.data.Equipment
+import com.gowthaman.workout.data.FoodFocus
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.SideEffect
 import com.gowthaman.workout.data.FoodTag
 import com.gowthaman.workout.data.Kind
 import com.gowthaman.workout.data.Purpose
@@ -89,6 +94,40 @@ import com.gowthaman.workout.sessionsOf
 import kotlinx.coroutines.delay
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
+
+/**
+ * What the one button on this screen does right now.
+ *
+ * There used to be two: "Done" in the top bar, which closed the screen without saving,
+ * and a button at the bottom of whichever form was showing, which was the one that
+ * actually logged. People tapped Done, because that is what Done means, and watched a
+ * filled-in form disappear. The screen apologised for it with a toast rather than fixing
+ * it, which is a comment about the design, not a fix.
+ *
+ * So: one button, one meaning. The forms no longer draw their own -- each one hands its
+ * label, whether it can run yet, and what to do over to the screen, and the screen draws
+ * a single action button over the form. Leaving is the back arrow, which is what the back
+ * arrow has always been.
+ *
+ * [label] and [enabled] are state, so the button redraws when a form fills in. [run] is a
+ * plain field on purpose: a new lambda is created on every composition and never equals
+ * the last one, so holding it in state would mean a write on every pass and a
+ * recomposition loop.
+ */
+class LogAction {
+    var label: String by mutableStateOf("Log")
+        private set
+    var enabled: Boolean by mutableStateOf(false)
+        private set
+    var run: () -> Unit = {}
+        private set
+
+    fun set(label: String, enabled: Boolean, run: () -> Unit) {
+        this.label = label
+        this.enabled = enabled
+        this.run = run
+    }
+}
 
 @Composable
 fun LogScreen(
@@ -124,9 +163,9 @@ fun LogScreen(
     val kindOrder by vm.kindOrder.collectAsStateWithLifecycle()
     val toast = rememberToaster()
 
-    // Done closes the screen; it does not save. Nothing on the way out said so, and a
-    // filled-in form simply vanished. Track whether anything was logged for the name
-    // currently in the picker, so leaving with unlogged input can say so first.
+    // Going back does not save, and there is no longer a button up there pretending
+    // otherwise. Track whether anything was logged for the name currently in the picker,
+    // so leaving with something typed in and nothing logged can say so first.
     var loggedThisEntry by remember { mutableStateOf(false) }
     var warnedOnce by remember { mutableStateOf(false) }
     LaunchedEffect(kind, exercise) {
@@ -151,19 +190,42 @@ fun LogScreen(
         val unlogged = kind != Kind.SLEEP && exercise.isNotBlank() && !loggedThisEntry
         if (unlogged && !warnedOnce) {
             warnedOnce = true
-            toast("Not logged yet - use the button at the bottom of the form")
+            toast("Not logged yet — tap the button to log it")
         } else {
             onDone()
         }
     }
 
+    val action = remember { LogAction() }
+
+    Scaffold(
+        modifier = Modifier.imePadding(),
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = { if (action.enabled) action.run() },
+                // Dimmed rather than hidden while the form is incomplete. A button that
+                // appears only once everything is filled in is a button nobody knows is
+                // coming, and this one is the whole point of the screen.
+                containerColor =
+                    if (action.enabled) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surfaceVariant,
+                contentColor =
+                    if (action.enabled) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+            ) {
+                Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(action.label)
+            }
+        },
+    ) { scaffoldPadding ->
     Column(
         Modifier
             .fillMaxSize()
-            .imePadding()
+            .padding(scaffoldPadding)
     ) {
-        LogTopBar(kind = kind, date = date, onDone = leave)
-        KindBar(
+        LogTopBar(kind = kind, date = date, onBack = leave)
+        KindSelector(
             order = kindOrder,
             selected = kind,
             onSelect = { picked -> kind = picked; exercise = "" },
@@ -185,8 +247,9 @@ fun LogScreen(
                     existing = remember(allSleep, date) { allSleep.firstOrNull { it.date == date } },
                     onLogged = onLogged,
                     onFinished = onDone,
+                    action = action,
                 )
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(FAB_CLEARANCE))
                 return@Column
             }
 
@@ -208,6 +271,9 @@ fun LogScreen(
             )
 
             if (exercise.isBlank()) {
+                // Nothing to log until something is named, and the button says so rather
+                // than keeping whatever the last form asked for.
+                SideEffect { action.set("Log", enabled = false) {} }
                 Text(
                     when (kind) {
                         Kind.STRENGTH ->
@@ -235,6 +301,7 @@ fun LogScreen(
                     catalog = stressCatalog,
                     allStress = allStress,
                     onLogged = onLogged,
+                    action = action,
                 )
             } else if (kind == Kind.FOOD) {
                 FoodForm(
@@ -244,6 +311,7 @@ fun LogScreen(
                     catalog = foodCatalog,
                     allFood = allFood,
                     onLogged = onLogged,
+                    action = action,
                 )
             } else if (kind == Kind.STRENGTH) {
                 StrengthForm(
@@ -253,6 +321,7 @@ fun LogScreen(
                     settings = settings,
                     history = remember(allSets, exercise) { sessionsOf(allSets, exercise) },
                     onLogged = onLogged,
+                    action = action,
                 )
             } else {
                 CardioForm(
@@ -262,59 +331,35 @@ fun LogScreen(
                     settings = settings,
                     history = remember(allCardio, exercise) { cardioOf(allCardio, exercise) },
                     onLogged = onLogged,
+                    action = action,
                 )
             }
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(FAB_CLEARANCE))
         }
     }
+    }
 }
+
+/** Room under the last field for the action button to sit over nothing that matters. */
+private val FAB_CLEARANCE = 88.dp
 
 /**
- * The five kinds, under the title.
+ * Title, date and the way out.
  *
- * This sat along the bottom for a while, on the reasoning that logging is a one-handed
- * job and the busiest thing should be nearest the thumb. That was true and still beside
- * the point: down there it looked like the app's main navigation, which is four tabs and
- * lives in exactly that position on every other screen, so people read it as "where am I"
- * rather than "what am I logging". It is a form control, and it belongs with the form.
- *
- * It keeps the navigation-bar treatment -- icon over label, pill behind the selected one
- * -- because that part was never the problem. What it no longer does is sit where the
- * app's real navigation sits.
- *
- * Equal segments rather than wrapped chips: five chips wrapped onto two rows, and a row
- * that changes height as the order changes is worse than one that never moves.
+ * No "Done" any more. It sat here looking like the thing that saved your work and did the
+ * opposite; the action button over the form is the only thing on this screen that writes
+ * anything, and this arrow is the only thing that leaves.
  */
 @Composable
-private fun KindBar(order: List<Kind>, selected: Kind, onSelect: (Kind) -> Unit) {
-    NavigationBar(
-        // Zero insets. This is no longer at the bottom of the screen, so the system
-        // navigation bar inset NavigationBar applies by default would be padding in
-        // the middle of the layout -- a gap under the icons with nothing below it.
-        windowInsets = WindowInsets(0, 0, 0, 0),
-        containerColor = MaterialTheme.colorScheme.surface,
-    ) {
-        order.forEach { kind ->
-            NavigationBarItem(
-                selected = kind == selected,
-                onClick = { onSelect(kind) },
-                icon = { Icon(kind.glyph, contentDescription = null) },
-                label = { Text(kind.label, maxLines = 1) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun LogTopBar(kind: Kind, date: LocalDate, onDone: () -> Unit) {
+private fun LogTopBar(kind: Kind, date: LocalDate, onBack: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
             .padding(start = 4.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SmallIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onDone)
+        SmallIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack)
         Spacer(Modifier.width(6.dp))
         Column(Modifier.weight(1f)) {
             // "Log workout" was wrong four times out of five -- a bowl of rice is not
@@ -326,7 +371,6 @@ private fun LogTopBar(kind: Kind, date: LocalDate, onDone: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        TextButton(onClick = onDone) { Text("Done") }
     }
 }
 
@@ -381,6 +425,7 @@ private fun ExercisePicker(
 @Composable
 private fun StrengthForm(
     onLogged: (String) -> Unit,
+    action: LogAction,
     vm: AppModel,
     date: LocalDate,
     exercise: String,
@@ -398,6 +443,9 @@ private fun StrengthForm(
     var weight by rememberSaveable(exercise) { mutableStateOf("") }
     var bodyweight by rememberSaveable(exercise) { mutableStateOf(false) }
     var notes by rememberSaveable(exercise) { mutableStateOf("") }
+    var equipment by rememberSaveable(exercise, stateSaver = EquipmentSaver) {
+        mutableStateOf(Equipment.DEFAULT)
+    }
 
     // Seed the form once per exercise — from the set just logged today if there is one,
     // otherwise from the suggestion — so the common case is "tap Add set" and nothing else.
@@ -409,11 +457,13 @@ private fun StrengthForm(
                 reps = fromToday.reps.toString()
                 weight = fromToday.weight.takeIf { it > 0 }?.fmt() ?: ""
                 bodyweight = fromToday.bodyweight
+                equipment = fromToday.equipment
             }
             target != null -> {
                 reps = target.reps.toString()
                 weight = target.weight.takeIf { it > 0 }?.fmt() ?: ""
                 bodyweight = target.bodyweight
+                equipment = target.equipment
             }
         }
     }
@@ -428,11 +478,37 @@ private fun StrengthForm(
                 reps = target.reps.toString()
                 weight = target.weight.takeIf { it > 0 }?.fmt() ?: ""
                 bodyweight = target.bodyweight
+                equipment = target.equipment
             }
         },
     )
 
     SectionCard(title = "this set") {
+        // First, because it decides what the weight field steps in -- and because the
+        // answer is usually already right, so it reads as a label more than a question.
+        Text(
+            "ON",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(6.dp))
+        ChipFlow {
+            Equipment.entries.forEach { option ->
+                FilterChip(
+                    selected = option == equipment,
+                    onClick = {
+                        equipment = option
+                        // The two controls mean the same thing from different ends, so
+                        // they move together rather than being allowed to disagree.
+                        bodyweight = option == Equipment.BODYWEIGHT
+                    },
+                    label = { Text(option.label, maxLines = 1) },
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
         StepperField(
             label = "Reps",
             text = reps,
@@ -449,17 +525,42 @@ private fun StrengthForm(
                 weight = input.filter { it.isDigit() || it == '.' || it == ',' }.take(7)
             },
             onStep = { delta ->
-                val step = settings.weightIncrement
+                val step = settings.incrementFor(equipment)
                 val next = ((weight.toNumberOrNull() ?: 0.0) + delta * step).coerceAtLeast(0.0)
                 weight = if (next <= 0.0) "" else next.fmt(2)
             },
             suffix = settings.weightUnit,
         )
 
+        Spacer(Modifier.height(4.dp))
+        Text(
+            buildString {
+                append("Steps in ${settings.incrementFor(equipment).fmt()} ${settings.weightUnit}")
+                // "what other goes up in" is not a sentence. An unanswered set has no
+                // equipment to name, and the step is just the step.
+                if (equipment != Equipment.OTHER) {
+                    append(" — the ${equipment.label.lowercase()} step here")
+                }
+                append(". Change it in Settings.")
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
         Spacer(Modifier.height(6.dp))
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Switch(checked = bodyweight, onCheckedChange = { bodyweight = it })
+            Switch(
+                checked = bodyweight,
+                onCheckedChange = { on ->
+                    bodyweight = on
+                    equipment = when {
+                        on -> Equipment.BODYWEIGHT
+                        equipment == Equipment.BODYWEIGHT -> Equipment.DEFAULT
+                        else -> equipment
+                    }
+                },
+            )
             Spacer(Modifier.width(10.dp))
             Column {
                 Text("Bodyweight movement", style = MaterialTheme.typography.bodyMedium)
@@ -487,8 +588,13 @@ private fun StrengthForm(
         val repCount = reps.toIntOrNull() ?: 0
         val canAdd = repCount > 0 && exercise.isNotBlank()
 
-        Button(
-            onClick = {
+        // Sets come in threes, so this one counts: "Add set 2" is the only label on the
+        // screen that says how far through you are.
+        SideEffect {
+            action.set(
+                label = if (todaysSets.isEmpty()) "Add set" else "Add set ${todaysSets.size + 1}",
+                enabled = canAdd,
+            ) {
                 val load = weight.toNumberOrNull() ?: 0.0
                 vm.addSet(
                     date = date,
@@ -496,6 +602,7 @@ private fun StrengthForm(
                     reps = repCount,
                     weight = load,
                     bodyweight = bodyweight,
+                    equipment = equipment,
                     notes = notes,
                 )
                 notes = ""
@@ -506,16 +613,7 @@ private fun StrengthForm(
                         else -> "@ ${load.fmt(1)} ${settings.weightUnit}"
                     }
                 )
-            },
-            enabled = canAdd,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(
-                if (todaysSets.isEmpty()) "Add set"
-                else "Add set ${todaysSets.size + 1}"
-            )
+            }
         }
     }
 
@@ -645,6 +743,7 @@ private fun SuggestionCard(
 @Composable
 private fun CardioForm(
     onLogged: (String) -> Unit,
+    action: LogAction,
     vm: AppModel,
     date: LocalDate,
     activity: String,
@@ -732,21 +831,18 @@ private fun CardioForm(
         val totalSec = (minutes.toIntOrNull() ?: 0) * 60 + (seconds.toIntOrNull() ?: 0)
         val dist = distance.toNumberOrNull() ?: 0.0
 
-        Button(
-            onClick = {
+        SideEffect {
+            action.set(
+                label = "Save session",
+                enabled = activity.isNotBlank() && (totalSec > 0 || dist > 0),
+            ) {
                 vm.addCardio(date, activity, totalSec, dist, notes)
                 minutes = ""; seconds = ""; distance = ""; notes = ""
                 onLogged(
                     "Logged $activity - ${formatDurationLong(totalSec)}" +
                         if (dist > 0) ", ${dist.fmt(2)} ${settings.distanceUnit}" else ""
                 )
-            },
-            enabled = activity.isNotBlank() && (totalSec > 0 || dist > 0),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Save session")
+            }
         }
     }
 }
@@ -883,6 +979,7 @@ private fun SleepForm(
     existing: SleepNight?,
     onLogged: (String) -> Unit,
     onFinished: () -> Unit,
+    action: LogAction,
 ) {
     var duration by remember(date, existing) {
         mutableStateOf(existing?.let { formatSleep(it.durationMin).replace(" ", "") } ?: "")
@@ -952,8 +1049,11 @@ private fun SleepForm(
         Spacer(Modifier.height(12.dp))
 
         val minutes = parseSleepDuration(duration)
-        Button(
-            onClick = {
+        SideEffect {
+            action.set(
+                label = if (existing == null) "Save night" else "Replace night",
+                enabled = minutes != null,
+            ) {
                 minutes?.let {
                     vm.addSleep(date, it, quality, notes)
                     // One night per day, so a second save replaces rather than adds -- the
@@ -968,13 +1068,7 @@ private fun SleepForm(
                     // out with it.
                     onFinished()
                 }
-            },
-            enabled = minutes != null,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(if (existing == null) "Save night" else "Replace night")
+            }
         }
         if (duration.isNotBlank() && minutes == null) {
             Spacer(Modifier.height(6.dp))
@@ -1009,6 +1103,7 @@ fun stressPickerNames(catalog: List<StressDef>): List<String> =
 @Composable
 private fun StressForm(
     onLogged: (String) -> Unit,
+    action: LogAction,
     vm: AppModel,
     date: LocalDate,
     label: String,
@@ -1067,18 +1162,12 @@ private fun StressForm(
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(12.dp))
-        Button(
-            onClick = {
+        SideEffect {
+            action.set(label = "Add to the day", enabled = label.isNotBlank()) {
                 vm.addStress(date, label, direction, weight, notes)
                 notes = ""
                 onLogged("Logged $label - ${direction.label.lowercase()}")
-            },
-            enabled = label.isNotBlank(),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Add to the day")
+            }
         }
         if (known == null && label.isNotBlank()) {
             Spacer(Modifier.height(6.dp))
@@ -1126,6 +1215,7 @@ fun foodPickerNames(catalog: List<FoodDef>): List<String> =
 @Composable
 private fun FoodForm(
     onLogged: (String) -> Unit,
+    action: LogAction,
     vm: AppModel,
     date: LocalDate,
     item: String,
@@ -1145,6 +1235,9 @@ private fun FoodForm(
     }
     var tags by rememberSaveable(item, known, stateSaver = FoodTagsSaver) {
         mutableStateOf(known?.tags ?: emptySet())
+    }
+    var focus by rememberSaveable(item, known, stateSaver = FoodFocusSaver) {
+        mutableStateOf(known?.focus ?: FoodFocus.DEFAULT)
     }
     var qty by rememberSaveable(item) { mutableStateOf("1") }
     var notes by rememberSaveable(item) { mutableStateOf("") }
@@ -1177,6 +1270,26 @@ private fun FoodForm(
         Text(
             "Your call, not a nutrition score. It is only here so the dashboard can show " +
                 "you the mix later.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+
+    SectionCard(title = "what it was for") {
+        ChipFlow {
+            FoodFocus.entries.forEach { option ->
+                FilterChip(
+                    selected = focus == option,
+                    onClick = { focus = option },
+                    label = { Text(option.label) },
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "One answer, not a breakdown. Dal is all four of these and saying so in " +
+                "percentages would be nutrition tracking; balanced is the honest answer " +
+                "for a plate rather than an item.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1221,20 +1334,14 @@ private fun FoodForm(
 
         Spacer(Modifier.height(12.dp))
 
-        Button(
-            onClick = {
+        SideEffect {
+            action.set(label = "Add to the day", enabled = item.isNotBlank()) {
                 val count = qty.toIntOrNull() ?: 1
-                vm.addFood(date, item, purpose, scale, tags, count, notes)
+                vm.addFood(date, item, purpose, scale, tags, focus, count, notes)
                 qty = "1"
                 notes = ""
                 onLogged("Logged " + (if (count > 1) "$count x $item" else item))
-            },
-            enabled = item.isNotBlank(),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Add to the day")
+            }
         }
     }
 
@@ -1250,6 +1357,7 @@ private fun FoodForm(
                         NumberText(entry.summary())
                         Text(
                             "${entry.purpose.label}  ·  ${entry.scale.label}" +
+                                "  ·  ${entry.focus.label}" +
                                 if (entry.tags.isEmpty()) ""
                                 else "  ·  ${FoodTag.labels(entry.tags)}",
                             style = MaterialTheme.typography.labelSmall,
