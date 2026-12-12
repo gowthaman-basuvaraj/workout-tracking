@@ -6,6 +6,7 @@ import com.gowthaman.workout.data.FoodEntry
 import com.gowthaman.workout.data.FoodFocus
 import com.gowthaman.workout.data.FoodScale
 import com.gowthaman.workout.data.FoodTag
+import com.gowthaman.workout.data.Kind
 import com.gowthaman.workout.data.Period
 import com.gowthaman.workout.data.Purpose
 import com.gowthaman.workout.data.Settings
@@ -62,10 +63,56 @@ data class PersonalRecord(
  * streak are all-time, and `overloadDue` follows the overload setting rather than the
  * reporting window.
  */
+/**
+ * Everything one kind has ever amounted to.
+ *
+ * Deliberately the same four numbers for all five of them, because the footer under the
+ * dashboard's panel asks the same question of each: how much of this is there, over how
+ * many days, since when. What [count] counts is the kind's own unit -- sets, sessions,
+ * items, nights, events -- and the panel says which.
+ */
+data class KindTotals(
+    val count: Int = 0,
+    /** Days on which anything of this kind was logged. */
+    val days: Int = 0,
+    /**
+     * How many different things: exercises, activities, foods, stress items.
+     *
+     * The same number of sets over six exercises and over sixty is not the same
+     * training, and the same is true of a month of two foods and a month of thirty.
+     * Zero for sleep, which has nothing to name.
+     */
+    val names: Int = 0,
+    val firstDay: LocalDate? = null,
+    /** Time on the clock: cardio done, or time asleep. Zero for kinds with no duration. */
+    val minutes: Int = 0,
+) {
+    val hasAny: Boolean get() = count > 0
+}
+
 data class Dashboard(
     val hasData: Boolean = false,
     val period: Period = Period.DEFAULT,
     val trainingDaysThisPeriod: Int = 0,
+    /**
+     * Days with anything at all on them, of any kind.
+     *
+     * Not the same question as [trainingDaysThisPeriod], which is about training: a day
+     * with a logged dinner and a bad night's sleep is a day this log knows about and not
+     * a day anybody trained.
+     */
+    val daysLoggedThisPeriod: Int = 0,
+    /**
+     * The window's headline number for each kind, in that kind's own unit.
+     *
+     * The dashboard's header carries all five at once, so that the numbers above the kind
+     * selector are about every section rather than about whichever one happens to be
+     * selected -- they used to be sets and tonnage, which is one section's news in the
+     * place the whole page introduces itself.
+     */
+    val periodByKind: Map<Kind, Int> = emptyMap(),
+    /** The same five, all-time, for the footer under whichever panel is open. */
+    val allTimeByKind: Map<Kind, KindTotals> = emptyMap(),
     val currentStreakDays: Int = 0,
     val setsThisPeriod: Int = 0,
     val volumeThisPeriod: Double = 0.0,
@@ -77,10 +124,6 @@ data class Dashboard(
     val cardioSec: Int = 0,
     val cardioDistance: Double = 0.0,
     val overloadDue: List<DueItem> = emptyList(),
-    val totalTrainingDays: Int = 0,
-    val totalSets: Int = 0,
-    val exerciseCount: Int = 0,
-    val firstDay: LocalDate? = null,
     // --- food, all scoped to the same window ---
     val foodCount: Int = 0,
     val foodByPurpose: List<Pair<Purpose, Int>> = emptyList(),
@@ -196,10 +239,56 @@ object Stats {
             .sortedByDescending { it.second }
             .take(6)
 
+        val loggedDays = (
+            strength.map { it.date } + cardio.map { it.date } + food.map { it.date } +
+                sleep.map { it.date } + stress.map { it.date }
+            ).distinct()
+
         return Dashboard(
             hasData = true,
             period = period,
             trainingDaysThisPeriod = trainedDays.count { it >= windowStart && it <= today },
+            daysLoggedThisPeriod = loggedDays.count { it >= windowStart && it <= today },
+            periodByKind = mapOf(
+                Kind.STRENGTH to periodSets.size,
+                Kind.CARDIO to periodCardio.size,
+                Kind.FOOD to periodFood.sumOf { it.qty },
+                Kind.SLEEP to periodSleep.size,
+                Kind.STRESS to periodStress.size,
+            ),
+            allTimeByKind = mapOf(
+                Kind.STRENGTH to KindTotals(
+                    count = strength.size,
+                    days = strength.map { it.date }.distinct().size,
+                    names = byExercise.keys.size,
+                    firstDay = strength.minOfOrNull { it.date },
+                ),
+                Kind.CARDIO to KindTotals(
+                    count = cardio.size,
+                    days = cardio.map { it.date }.distinct().size,
+                    names = cardio.map { catalogKey(it.activity) }.distinct().size,
+                    firstDay = cardio.minOfOrNull { it.date },
+                    minutes = cardio.sumOf { it.durationSec } / 60,
+                ),
+                Kind.FOOD to KindTotals(
+                    count = food.sumOf { it.qty },
+                    days = food.map { it.date }.distinct().size,
+                    names = food.map { catalogKey(it.item) }.distinct().size,
+                    firstDay = food.minOfOrNull { it.date },
+                ),
+                Kind.SLEEP to KindTotals(
+                    count = sleep.size,
+                    days = sleep.map { it.date }.distinct().size,
+                    firstDay = sleep.minOfOrNull { it.date },
+                    minutes = sleep.sumOf { it.durationMin },
+                ),
+                Kind.STRESS to KindTotals(
+                    count = stress.size,
+                    days = stress.map { it.date }.distinct().size,
+                    names = stress.map { catalogKey(it.label) }.distinct().size,
+                    firstDay = stress.minOfOrNull { it.date },
+                ),
+            ),
             currentStreakDays = streak(trainedDays.toSet(), today),
             setsThisPeriod = periodSets.size,
             volumeThisPeriod = periodSets.sumOf { it.volume(unit, bw) },
@@ -213,10 +302,6 @@ object Stats {
                 Units.distance(it.distance, it.distUnit, settings.distanceUnit)
             },
             overloadDue = due(byExercise, settings, today),
-            totalTrainingDays = trainedDays.size,
-            totalSets = strength.size,
-            exerciseCount = (byExercise.keys + cardio.map { catalogKey(it.activity) }).size,
-            firstDay = trainedDays.firstOrNull(),
             foodCount = periodFood.sumOf { it.qty },
             foodByPurpose = Purpose.entries
                 .map { purpose -> purpose to periodFood.filter { it.purpose == purpose }.sumOf { it.qty } }

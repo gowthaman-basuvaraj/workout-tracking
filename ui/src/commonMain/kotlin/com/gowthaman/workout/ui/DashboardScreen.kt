@@ -139,32 +139,15 @@ fun DashboardScreen(
                     accent = if (data.currentStreakDays > 0) MaterialTheme.colorScheme.tertiary else null,
                 )
                 StatTile(
-                    value = data.trainingDaysThisPeriod.toString(),
-                    label = "days trained",
+                    value = data.daysLoggedThisPeriod.toString(),
+                    label = "days logged",
                     sub = "of the ${period.windowLabel}",
                     modifier = Modifier.weight(1f),
                 )
             }
         }
 
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatTile(
-                    value = data.setsThisPeriod.toString(),
-                    label = "sets",
-                    sub = perWeekLabel(data.setsThisPeriod, period),
-                    modifier = Modifier.weight(1f),
-                )
-                StatTile(
-                    value = if (data.volumeThisPeriod > 0) data.volumeThisPeriod.fmt(0) else "—",
-                    label = "volume ($unit)",
-                    sub = data.volumeTrendPct?.let { pct ->
-                        (if (pct >= 0) "+$pct%" else "$pct%") + " vs previous ${period.days}d"
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
+        item { KindStrip(data = data) }
 
         item {
             KindSelector(order = Kind.entries, selected = kind, onSelect = { kind = it })
@@ -179,7 +162,7 @@ fun DashboardScreen(
         }
 
         item {
-            TotalsFooter(data = data)
+            KindFooter(data = data, kind = kind)
         }
     }
 }
@@ -200,6 +183,59 @@ private fun LazyListScope.emptyPanel(kind: Kind, period: Period) {
     }
 }
 
+/**
+ * One number from each section, above the selector that chooses between them.
+ *
+ * The two tiles above this used to be sets and tonnage, which is one section's news in
+ * the place where the whole page introduces itself -- you could be reading the sleep
+ * panel under a headline about how much you had lifted. Five numbers in their own units
+ * is the honest version of the same row, and it doubles as a reason to tap a segment:
+ * the one with something in it is visible before you go looking.
+ */
+@Composable
+private fun KindStrip(data: Dashboard) {
+    Row(Modifier.fillMaxWidth()) {
+        Kind.entries.forEach { kind ->
+            val count = data.periodByKind[kind] ?: 0
+            Column(
+                Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    if (count > 0) count.toString() else "—",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (count > 0) MaterialTheme.colorScheme.onSurface
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    kind.countLabel(count),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * What each kind counts, in its own units.
+ *
+ * Takes the number because "1 events" is the kind of thing people notice -- the same
+ * reason [com.gowthaman.workout.data.Purpose.count] exists for meals.
+ */
+/** "1 exercise" rather than "1 exercises", which is the kind of thing people notice. */
+private fun plural(n: Int, one: String, many: String): String =
+    "$n ${if (n == 1) one else many}"
+
+private fun Kind.countLabel(n: Int): String = when (this) {
+    Kind.STRENGTH -> if (n == 1) "set" else "sets"
+    Kind.CARDIO -> if (n == 1) "session" else "sessions"
+    Kind.FOOD -> if (n == 1) "item" else "items"
+    Kind.SLEEP -> if (n == 1) "night" else "nights"
+    Kind.STRESS -> if (n == 1) "event" else "events"
+}
+
 private fun LazyListScope.strengthPanel(
     data: Dashboard,
     settings: Settings,
@@ -210,6 +246,27 @@ private fun LazyListScope.strengthPanel(
     if (data.setsThisPeriod == 0 && data.overloadDue.isEmpty()) {
         emptyPanel(Kind.STRENGTH, period)
         return
+    }
+
+    // Tonnage lives here rather than in the header, where it was being reported over
+    // the top of four other sections that are not measured in kilograms.
+    item {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            StatTile(
+                value = data.setsThisPeriod.toString(),
+                label = "sets",
+                sub = perWeekLabel(data.setsThisPeriod, period),
+                modifier = Modifier.weight(1f),
+            )
+            StatTile(
+                value = if (data.volumeThisPeriod > 0) data.volumeThisPeriod.fmt(0) else "—",
+                label = "volume ($unit)",
+                sub = data.volumeTrendPct?.let { pct ->
+                    (if (pct >= 0) "+$pct%" else "$pct%") + " vs previous ${period.days}d"
+                },
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 
         if (data.buckets.any { it.volume > 0 }) {
@@ -846,8 +903,22 @@ private fun TopFoodsCard(data: Dashboard) {
     }
 }
 
+/**
+ * What this kind has ever amounted to, under the panel that shows it.
+ *
+ * It used to be the strength totals -- training days, sets, exercises -- sitting under
+ * whichever panel was open, so the sleep panel ended on a sentence about sets. The
+ * question is the same for all five and the answer is in each one's own units: how much
+ * of it, over how many days, since when.
+ *
+ * A kind with nothing logged gets no footer rather than a row of zeroes. The panel above
+ * has already said there is nothing here, and saying it twice is not more honest.
+ */
 @Composable
-private fun TotalsFooter(data: Dashboard) {
+private fun KindFooter(data: Dashboard, kind: Kind) {
+    val totals = data.allTimeByKind[kind] ?: return
+    if (!totals.hasAny) return
+
     Column(Modifier.padding(top = 8.dp)) {
         HorizontalDivider()
         Spacer(Modifier.height(10.dp))
@@ -859,20 +930,37 @@ private fun TotalsFooter(data: Dashboard) {
         Spacer(Modifier.height(4.dp))
         Text(
             buildList {
-                add("${data.totalTrainingDays} training days")
-                add("${data.totalSets} sets")
-                add("${data.exerciseCount} exercises")
-                data.firstDay?.let { add("since ${it.shortLabel()}") }
+                add("${totals.count} ${kind.countLabel(totals.count)}")
+                when (kind) {
+                    Kind.STRENGTH -> {
+                        add(plural(totals.names, "exercise", "exercises"))
+                        add(plural(totals.days, "training day", "training days"))
+                    }
+                    Kind.CARDIO -> {
+                        add(plural(totals.names, "activity", "activities"))
+                        if (totals.minutes > 0) add(formatDurationLong(totals.minutes * 60))
+                    }
+                    Kind.FOOD -> {
+                        add(plural(totals.names, "different thing", "different things"))
+                        add("on " + plural(totals.days, "day", "days"))
+                    }
+                    Kind.SLEEP -> if (totals.minutes > 0) {
+                        add("${formatSleep(totals.minutes / totals.count)} a night")
+                    }
+                    Kind.STRESS -> add("on " + plural(totals.days, "day", "days"))
+                }
+                totals.firstDay?.let { add("since ${it.shortLabel()}") }
             }.joinToString("  ·  "),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        val weeksTracked = data.firstDay?.let {
-            Stats.weekStart(it).daysUntil(today()) / 7 + 1
-        } ?: 0
-        if (weeksTracked > 1) {
+
+        // Only for training, and only once there is enough history for an average to
+        // mean anything. A rate per week off three days is noise with a decimal point.
+        val weeksTracked = totals.firstDay?.let { Stats.weekStart(it).daysUntil(today()) / 7 + 1 } ?: 0
+        if (kind == Kind.STRENGTH && weeksTracked > 1) {
             Text(
-                "Averaging ${(data.totalTrainingDays / weeksTracked.toDouble()).fmt(1)} " +
+                "Averaging ${(totals.days / weeksTracked.toDouble()).fmt(1)} " +
                     "sessions per week over $weeksTracked weeks.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
