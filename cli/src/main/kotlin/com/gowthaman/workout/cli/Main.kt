@@ -834,7 +834,7 @@ unc food <name> [options]        log something you ate or drank
 OPTIONS
   -n, --n <count>    how many (default 1). Occurrences, not portions.
   --breakfast --lunch --dinner --snack --drink      override the purpose
-  --protein --carbs --fats --fibre --balanced       what it was mostly for
+  --protein --carbs --fats --fibre --balanced --junk   what it was mostly for
   --healthy --everyday --indulgent                  override the rating
   --plants --egg --dairy --meat                     what was in it, any number
   --no-tags          log it with no tags, ignoring the remembered ones

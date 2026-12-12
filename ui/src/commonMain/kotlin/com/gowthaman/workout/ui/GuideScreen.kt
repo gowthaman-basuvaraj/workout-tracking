@@ -163,10 +163,17 @@ private val GUIDE: List<GuideSection> = listOf(
                     "portion weights, no barcode scanner."
             ),
             para(
-                "And what it was mostly for: protein, carbs, fats, fibre, or balanced. One " +
-                    "answer, not a breakdown — dal is three of those at once, and saying " +
-                    "so in percentages would be the nutrition tracking this log does not " +
-                    "do. Balanced is the honest answer for a plate rather than an item."
+                "And what it was mostly for: protein, carbs, fats, fibre, balanced, or " +
+                    "junk. One answer, not a breakdown — dal is three of those at once, " +
+                    "and saying so in percentages would be the nutrition tracking this log " +
+                    "does not do. Balanced is the honest answer for a plate rather than an " +
+                    "item, and junk is the honest answer for a burger and chips."
+            ),
+            para(
+                "Junk is your word for your own food, and nothing does anything with it " +
+                    "except count it. It is separate from how indulgent you rated the " +
+                    "item: a fast-food salad can be both junk and healthy, and a birthday " +
+                    "cake is indulgent without being junk."
             ),
             para(
                 "Optionally what was in it: plants, egg, dairy, meat, as many as apply. " +

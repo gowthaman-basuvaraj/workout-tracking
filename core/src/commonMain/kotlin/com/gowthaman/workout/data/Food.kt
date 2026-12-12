@@ -116,7 +116,23 @@ enum class FoodFocus(val label: String) {
     CARBS("Carbs"),
     FATS("Fats"),
     FIBRE("Fibre"),
-    BALANCED("Balanced");
+    BALANCED("Balanced"),
+
+    /**
+     * The honest answer for a burger and chips.
+     *
+     * The odd one out, and deliberately: the other five say what a thing was made of,
+     * and this one says it was not eaten for any of them. Asking someone to decide
+     * whether fast food is protein or fats is asking a question with no useful answer,
+     * and the thing they actually want to count is how often they had it.
+     *
+     * It is the person's own word for their own food, which is a different thing from
+     * the app having an opinion -- nothing here grades it, nothing warns about it, and
+     * it is counted the same way the other five are. [FoodScale] still says how
+     * indulgent it was, and the two are independent: a fast-food salad can be junk and
+     * healthy at once, and a birthday cake is indulgent without being this.
+     */
+    JUNK("Junk");
 
     companion object {
         val DEFAULT = BALANCED

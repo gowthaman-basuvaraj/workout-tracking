@@ -3,7 +3,10 @@ package com.gowthaman.workout
 import com.gowthaman.workout.data.Csv
 import com.gowthaman.workout.data.CsvFormat
 import com.gowthaman.workout.data.Equipment
+import com.gowthaman.workout.data.FoodEntry
 import com.gowthaman.workout.data.FoodFocus
+import com.gowthaman.workout.data.FoodScale
+import com.gowthaman.workout.data.Purpose
 import com.gowthaman.workout.data.Settings
 import com.gowthaman.workout.data.StrengthSet
 import com.gowthaman.workout.data.Units
@@ -156,6 +159,23 @@ class EquipmentTest {
         assertEquals(FoodFocus.FIBRE, FoodFocus.fromName("fiber"))
         assertEquals(FoodFocus.FIBRE, FoodFocus.fromName("FIBRE"))
         assertEquals(FoodFocus.PROTEIN, FoodFocus.fromName("protein"))
+    }
+
+    @Test
+    fun `junk is a focus like any other, and independent of the scale`() {
+        assertEquals(FoodFocus.JUNK, FoodFocus.fromName("JUNK"))
+        assertEquals(FoodFocus.JUNK, FoodFocus.fromName("junk"))
+
+        // Junk says what it was; scale says how indulgent it was. A fast-food salad is
+        // both junk and healthy, and the row has to be able to say so.
+        val salad = FoodEntry(
+            "f1", day, "Drive-through salad", Purpose.LUNCH, FoodScale.HEALTHY,
+            focus = FoodFocus.JUNK,
+        )
+        val text = Csv.row(CsvFormat.FOOD_HEADER) + "\n" + CsvFormat.foodRow(salad) + "\n"
+        val read = CsvFormat.parseFood(text).single()
+        assertEquals(FoodFocus.JUNK, read.focus)
+        assertEquals(FoodScale.HEALTHY, read.scale)
     }
 
     @Test

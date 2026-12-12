@@ -1273,9 +1273,10 @@ private fun FoodForm(
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            "One answer, not a breakdown. Dal is all four of these and saying so in " +
+            "One answer, not a breakdown. Dal is three of these at once and saying so in " +
                 "percentages would be nutrition tracking; balanced is the honest answer " +
-                "for a plate rather than an item.",
+                "for a plate rather than an item, and junk is the honest answer for a " +
+                "burger and chips.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

@@ -74,7 +74,7 @@ A log of *what* and *how*, deliberately not of calories or nutrients.
 | `purpose`   | string | `BREAKFAST`, `LUNCH`, `DINNER`, `SNACK` or `DRINK`           |
 | `scale`     | int    | `1` healthy, `2` everyday, `3` indulgent — the logger's call |
 | `tags`      | string | Pipe-joined, any of `PLANTS`, `EGG`, `DAIRY`, `MEAT`. May be empty |
-| `focus`     | string | `PROTEIN`, `CARBS`, `FATS`, `FIBRE` or `BALANCED`            |
+| `focus`     | string | `PROTEIN`, `CARBS`, `FATS`, `FIBRE`, `BALANCED` or `JUNK`    |
 | `qty`       | int    | Occurrences, not portions. Two coffees at once is `2`        |
 | `notes`     | string | Free text                                                    |
 | `logged_at` | int    | Unix epoch millis when saved — a usable proxy for time of day|
@@ -82,6 +82,8 @@ A log of *what* and *how*, deliberately not of calories or nutrients.
 `focus` is one answer, not a breakdown: what the item was mostly for. Dal is protein and
 fibre and carbohydrate, and saying so in percentages would be the nutrition tracking this
 log does not do; `BALANCED` is the answer for a plate rather than an item, and the default.
+`JUNK` is the answer for food that was not eaten for any of the other five, and it is
+independent of `scale` — a fast-food salad can be `JUNK` and `1` (healthy) at once.
 `tags` are what was in it, `focus` is what it was for — a paneer roll is `DAIRY|PLANTS`
 eaten for `PROTEIN`. Rows written before the column existed read as `BALANCED`.
 
