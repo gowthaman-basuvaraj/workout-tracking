@@ -163,19 +163,12 @@ fun LogScreen(
     val kindOrder by vm.kindOrder.collectAsStateWithLifecycle()
     val toast = rememberToaster()
 
-    // Going back does not save, and there is no longer a button up there pretending
-    // otherwise. Track whether anything was logged for the name currently in the picker,
-    // so leaving with something typed in and nothing logged can say so first.
-    var loggedThisEntry by remember { mutableStateOf(false) }
-    var warnedOnce by remember { mutableStateOf(false) }
-    LaunchedEffect(kind, exercise) {
-        loggedThisEntry = false
-        warnedOnce = false
-    }
-
+    // Back goes back. It used to stop once and say "not logged yet" when there was a
+    // name typed in and nothing saved against it, which was worth doing when the button
+    // beside it said "Done" and silently threw the form away. With one button that says
+    // "Add set" and does, there is nothing left to mistake it for -- and a back arrow
+    // that sometimes does not go back is its own small betrayal.
     val onLogged: (String) -> Unit = { message ->
-        loggedThisEntry = true
-        warnedOnce = false
         toast(message)
         // Clearing the picker is the visible half of the confirmation: the form you just
         // filled in is gone, so there is nothing to wonder about. Strength is the
@@ -184,22 +177,15 @@ fun LogScreen(
         if (kind != Kind.STRENGTH) exercise = ""
     }
 
-    // Warn once, then take the second tap at its word -- never trap anyone on the screen.
-    // Sleep is exempt: its form has no name in the picker to judge by.
-    val leave: () -> Unit = {
-        val unlogged = kind != Kind.SLEEP && exercise.isNotBlank() && !loggedThisEntry
-        if (unlogged && !warnedOnce) {
-            warnedOnce = true
-            toast("Not logged yet — tap the button to log it")
-        } else {
-            onDone()
-        }
-    }
-
     val action = remember { LogAction() }
 
     Scaffold(
         modifier = Modifier.imePadding(),
+        // No insets of its own. The NavHost this sits in is already padded by the app's
+        // own Scaffold, so a second Scaffold applying the status bar inset again put a
+        // status bar's worth of blank space above the title -- and the same again at the
+        // bottom, under a button that is meant to sit near the thumb.
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { if (action.enabled) action.run() },
@@ -224,7 +210,7 @@ fun LogScreen(
             .fillMaxSize()
             .padding(scaffoldPadding)
     ) {
-        LogTopBar(kind = kind, date = date, onBack = leave)
+        LogTopBar(kind = kind, date = date, onBack = onDone)
         KindSelector(
             order = kindOrder,
             selected = kind,
@@ -449,7 +435,7 @@ private fun StrengthForm(
 
     // Seed the form once per exercise — from the set just logged today if there is one,
     // otherwise from the suggestion — so the common case is "tap Add set" and nothing else.
-    androidx.compose.runtime.LaunchedEffect(exercise) {
+    LaunchedEffect(exercise) {
         val fromToday = todaysSets.lastOrNull()
         val target = advice.target
         when {
@@ -759,7 +745,7 @@ private fun CardioForm(
     var distance by rememberSaveable(activity) { mutableStateOf("") }
     var notes by rememberSaveable(activity) { mutableStateOf("") }
 
-    androidx.compose.runtime.LaunchedEffect(activity) {
+    LaunchedEffect(activity) {
         advice.target?.let { target ->
             if (target.durationSec > 0) {
                 minutes = (target.durationSec / 60).toString()
@@ -862,7 +848,7 @@ private fun Stopwatch(onStop: (Int) -> Unit) {
     val elapsed = accumulated +
         if (running) (((now - startedAt) / 1000).toInt()).coerceAtLeast(0) else 0
 
-    androidx.compose.runtime.LaunchedEffect(running, startedAt) {
+    LaunchedEffect(running, startedAt) {
         while (running) {
             now = nowMillis()
             delay(250)

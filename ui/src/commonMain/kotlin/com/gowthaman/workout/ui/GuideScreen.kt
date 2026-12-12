@@ -92,9 +92,10 @@ private val GUIDE: List<GuideSection> = listOf(
                     "the second time you log something it is one tap."
             ),
             para(
-                "One button saves it, and it is the only button on the screen that writes " +
-                    "anything. The back arrow leaves without saving, and says so first if " +
-                    "you have typed a name and logged nothing against it."
+                "One button saves it, and it is the only thing on the screen that writes " +
+                    "anything. The back arrow leaves, and leaving does not save — but the " +
+                    "button is right there saying what it will do, so there is nothing to " +
+                    "mistake it for."
             ),
             para(
                 "Every save confirms what it saved, and the form clears itself ready for " +

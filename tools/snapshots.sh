@@ -297,16 +297,15 @@ tap 540 690                   # the Training row
 shot "08-settings-training" "Kilograms"
 "$ADB" shell input keyevent 4 >/dev/null; sleep 2
 
-# Last, because this is the one screen that argues about being left: an exercise
-# typed in with nothing logged against it warns once before the back arrow works,
-# and a warning toast would still be on screen for the next capture.
+# Last, because it is the only capture that types anything in, and the screen is
+# left with a half-filled form behind it.
 #
 # It is worth the trouble. The strength form only exists once an exercise is named,
 # and it is where the equipment chips, the step hint and the action button are -- so
 # 03-log, which shows the empty picker, shows none of the controls anybody uses.
 tap $DAY_X $TAB_Y
 tap 887 1404                  # Log
-"$ADB" shell input tap 540 750 >/dev/null; sleep 1     # the exercise field
+"$ADB" shell input tap 540 640 >/dev/null; sleep 1     # the exercise field
 "$ADB" shell input text "Bench%spress" >/dev/null; sleep 2
 "$ADB" shell input keyevent 4 >/dev/null; sleep 2      # closes the keyboard, not the screen
 # Down to the set itself: the equipment chips, the step the weight field moves in, and
