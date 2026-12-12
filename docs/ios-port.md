@@ -30,21 +30,21 @@ point of this app is that the files outlive it.
 ## Where it stands
 
 ```
-:core   4,072 lines   logic, storage, settings, app state
-:ui     6,239 lines   every screen, in Compose Multiplatform
-:app      454 lines   activity, ViewModel, two store adapters, notifications
-:cli    1,198 lines   the desktop logger
+:core   4,685 lines   logic, storage, settings, app state (354 of it iOS)
+:ui     7,020 lines   every screen, in Compose Multiplatform
+:app      513 lines   activity, ViewModel, two store adapters, notifications
+:cli    1,218 lines   the desktop logger
 ```
 
-**10,311 of roughly 12,000 lines are already shared.** What is left on Android is
+**10,993 of roughly 13,400 lines are shared.** What is left on Android is
 an activity, a ViewModel, two adapters and the notification plumbing — and all
 of it has a declared counterpart waiting on the iOS side.
 
 What exists and works today:
 
 - `:core` compiles for JVM, native (`mingwX64`/`linuxX64`) and wasm.
-- `:ui` compiles for Android and wasm. All 5,700 lines of Compose.
-- 174 tests, including the data layer, which is testable because the storage
+- `:ui` compiles for Android and wasm. All 6,700 lines of Compose.
+- 186 tests, including the data layer, which is testable because the storage
   port made it so.
 - CI runs both canaries on every build.
 - `core/build.gradle.kts` already declares `iosArm64()` and
@@ -56,6 +56,25 @@ either, so treat them as a first draft that has never met a compiler.
 
 What does not exist: an `iosApp` target, the five `:ui` seams, and a Mac to
 compile any of it on.
+
+## What a feature costs the iOS side, measured once
+
+Equipment and food focus were added after the ports were written: a new enum
+each, a column each in the CSV, one more thing remembered per exercise and per
+food, a step per equipment in the settings, and the screens to set them. It came
+to about 1,400 lines.
+
+**None of them were iOS lines.** The three ports took no changes at all, because
+they deal in file names, text, keys and primitives -- `DocumentStore` has never
+heard of a `StrengthSet` and `KeyValueStore` has never heard of an `Equipment`.
+Nine new per-equipment settings are nine more `putFloat` calls through a port
+that already had one.
+
+That is the boundary working, and it is the thing to protect. If a feature ever
+seems to need a new method on a port, or a domain type in one of their
+signatures, that is the moment to stop: the rule in this file is that platform
+code implements a port and does not own logic, and a port that knows what a
+barbell is has started owning some.
 
 ---
 
@@ -189,7 +208,15 @@ screenshots on a Windows machine.
   code, which the canary pointed out.
 - **Back gesture.** Compose Multiplatform ships a back handler, and
   `compose.ui backhandler` is already on the dependency graph. iOS edge-swipe
-  behaviour should be checked on a real device.
+  behaviour should be checked on a real device. There is more of it to check
+  than there was: Settings is now an index with five pages behind it, so the
+  back gesture is on a stack rather than only on the two detail screens.
+- **The action button and the keyboard.** The log screen has one button, drawn
+  over the form in a `Scaffold`, and on Android it is lifted clear of the
+  keyboard by `Modifier.imePadding()`. iOS keyboard insets in Compose
+  Multiplatform are newer and not identical, and a button that the keyboard
+  covers is the whole screen gone -- it is the only control that writes
+  anything. First thing to look at in the simulator, with a reps field focused.
 - **Assets.** The app icon, splash and notification icon are all Android
   resources and need iOS equivalents in an asset catalog. The help glyph does
   not — it was moved into Kotlin as an `ImageVector` for exactly this reason.
