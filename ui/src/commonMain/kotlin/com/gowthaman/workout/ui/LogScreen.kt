@@ -189,9 +189,10 @@ fun LogScreen(
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { if (action.enabled) action.run() },
-                // Dimmed rather than hidden while the form is incomplete. A button that
-                // appears only once everything is filled in is a button nobody knows is
-                // coming, and this one is the whole point of the screen.
+                // Dimmed, not hidden, while a named thing is half filled in -- a button
+                // that appears only once everything is complete is a button nobody knows
+                // is coming, and this one is the whole point of the screen. With nothing
+                // named at all it is not dimmed: it says Done and leaves.
                 containerColor =
                     if (action.enabled) MaterialTheme.colorScheme.primaryContainer
                     else MaterialTheme.colorScheme.surfaceVariant,
@@ -257,9 +258,12 @@ fun LogScreen(
             )
 
             if (exercise.isBlank()) {
-                // Nothing to log until something is named, and the button says so rather
-                // than keeping whatever the last form asked for.
-                SideEffect { action.set("Log", enabled = false) {} }
+                // Nothing named, so there is nothing to log -- and a dimmed button that
+                // does nothing is a button asking to be tapped to find out. It becomes
+                // the way out instead, which is the only thing left to do on a screen
+                // with an empty picker. It goes back to being the log button the moment
+                // there is something to log.
+                SideEffect { action.set("Done", enabled = true) { onDone() } }
                 Text(
                     when (kind) {
                         Kind.STRENGTH ->

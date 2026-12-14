@@ -95,7 +95,8 @@ private val GUIDE: List<GuideSection> = listOf(
                 "One button saves it, and it is the only thing on the screen that writes " +
                     "anything. The back arrow leaves, and leaving does not save — but the " +
                     "button is right there saying what it will do, so there is nothing to " +
-                    "mistake it for."
+                    "mistake it for. Before you have named anything there is nothing to " +
+                    "save, so it says Done and leaves too."
             ),
             para(
                 "Every save confirms what it saved, and the form clears itself ready for " +

@@ -61,6 +61,15 @@ HEIGHT=1920
 DENSITY=480
 STATUS_BAR=100     # px of system status bar cropped off the top
 
+# A screen taller than any real phone, for one capture.
+#
+# The food form is four groups of chips and a quantity stepper, and it is longer than
+# 1920 pixels. Scrolling cannot reach the rest: an injected swipe lands a few pixels
+# differently every run, and a few pixels moves every pixel in the image, so a scrolled
+# capture is never byte-identical twice. A taller virtual screen draws the whole form at
+# once with nothing moving, which is as reproducible as every other capture here.
+TALL=4000
+
 # The device clock is pinned to this while capturing. Every screen in this app is
 # dated, and the seed is relative to "today", so without pinning the Day header,
 # the "3 days ago" labels and the dashboard's week buckets all move overnight and
@@ -80,6 +89,27 @@ host_path() {
 command -v "$ADB" >/dev/null || die "adb not on PATH. Set ADB=/path/to/adb."
 command -v ffmpeg >/dev/null || die "ffmpeg not on PATH; it crops the status bar off."
 [ -n "$("$ADB" devices | sed -n '2p')" ] || die "no device. Start an emulator first."
+
+# Which renderer drew the pixels is part of the pinning, and it is the one part this
+# script cannot pin: the emulator picks it at boot, taking the host GPU when it can and
+# falling back to SwiftShader when it cannot. The two disagree by a hair of antialiasing
+# on every glyph -- invisible to look at, measured at 7/255 on 1.4% of the pixels, and
+# more than enough to rewrite all ten files for no reason anybody can see in them.
+#
+# SwiftShader is the one to pin to, because it is software: the same on this machine, on
+# a machine with a different graphics card, and on a CI runner with none. The committed
+# images were captured on it.
+RENDERER="$("$ADB" shell dumpsys SurfaceFlinger | sed -n 's/^GLES: //p' | head -1)"
+case "$RENDERER" in
+    *SwiftShader*) ;;
+    *)
+        say "WARNING: this emulator is not rendering with SwiftShader"
+        echo "    ${RENDERER:-unknown renderer}"
+        echo "    Every file will differ from the committed ones by a hair of"
+        echo "    antialiasing. Relaunch the emulator with:"
+        echo "        emulator -avd <name> -gpu swiftshader_indirect"
+        ;;
+esac
 
 # ---------------------------------------------------------------- the device
 restore() {
@@ -229,8 +259,8 @@ on_screen() {   # fails unless <marker> is somewhere in the view hierarchy
     "$ADB" shell cat /sdcard/ui.xml | grep -q "$1"
 }
 
-shot() {        # shot <name> <marker>
-    local name="$1" marker="$2"
+shot() {        # shot <name> <marker> [height]
+    local name="$1" marker="$2" height="${3:-$HEIGHT}"
     on_screen "$marker" || die "expected \"$marker\" on screen for '$name'. A tap missed, or the UI moved."
     # The .png suffix matters: without it ffmpeg reads the name as an image
     # sequence pattern and fails looking for frame numbers.
@@ -239,7 +269,7 @@ shot() {        # shot <name> <marker>
     # Crop here rather than hide it on the device. The status bar is the only
     # part of the capture that changes by itself, and it is not the app.
     ffmpeg -loglevel error -i "$(host_path "$raw")" \
-        -vf "crop=${WIDTH}:$((HEIGHT - STATUS_BAR)):0:${STATUS_BAR}" -y "$OUT/$name.png"
+        -vf "crop=${WIDTH}:$((height - STATUS_BAR)):0:${STATUS_BAR}" -y "$OUT/$name.png"
     rm -f "$raw"
     printf '    %-28s %s\n' "$name.png" "ok"
 }
@@ -309,6 +339,24 @@ tap 887 1404                  # Log
 # also match the Day screen, which is how a picture of the wrong screen got saved the
 # first time this capture was written.
 shot "09-log-strength" "Barbell"
+
+# The food form, on the taller screen, because it is the one form that does not fit.
+#
+# Straight across from the strength form rather than back out to the Day screen and in
+# again: the log screen survives the resize with its state, and the kind selector is at
+# the top of it, which is the half of the layout that does not move when the screen
+# grows. Nothing here depends on where the bottom of the screen ended up.
+"$ADB" shell wm size "${WIDTH}x${TALL}" >/dev/null; sleep 5
+# The third of five segments, which is where Food is with this seed -- the selector
+# orders the kinds by what gets logged most, so its positions are a property of the
+# seeded data rather than of the layout. The marker below is what catches it if that
+# ever changes: a tap on the wrong segment lands on the wrong form, not on nothing.
+"$ADB" shell input tap 540 430 >/dev/null; sleep 3         # the Food segment
+"$ADB" shell input tap 540 640 >/dev/null; sleep 1         # the item field
+"$ADB" shell input text "Burger" >/dev/null; sleep 2
+"$ADB" shell input keyevent 66 >/dev/null; sleep 5
+shot "10-log-food" "WHAT IT WAS FOR" "$TALL"
+"$ADB" shell wm size "${WIDTH}x${HEIGHT}" >/dev/null; sleep 3
 
 say "done — $(ls "$OUT"/*.png | wc -l) images in $OUT"
 echo "    Review the diff. An unintended change shows up there and nowhere else."

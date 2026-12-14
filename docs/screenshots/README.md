@@ -10,12 +10,19 @@ means the UI actually changed.
 
 Refresh them in the same commit as the UI change that caused them to move.
 
-Two things are deterministic in pixels but not in bytes. The device has to be
+Three things are deterministic in pixels but not in bytes. The device has to be
 the one the script describes -- a different system image or navigation mode
-moves everything below the status bar -- and the PNG encoding is whatever the
-local ffmpeg does, so a different ffmpeg rewrites all seven files without a
-pixel changing. When every image turns up modified, check the pixels before
-believing the diff:
+moves everything below the status bar -- the PNG encoding is whatever the
+local ffmpeg does, so a different ffmpeg rewrites every file without a pixel
+changing, and the emulator has to be rendering with SwiftShader.
+
+That last one is the subtle one. The emulator takes the host GPU when it can
+and falls back to software when it cannot, and the two differ by a hair of
+antialiasing on every glyph: invisible, 7/255 on about one pixel in seventy,
+and enough to make every file in here look changed. Launch it with
+`-gpu swiftshader_indirect` and it is the same on any machine. The script
+warns when it is not. When every image turns up modified at once, suspect one of those three before
+believing the diff -- and check the pixels:
 
 ```bash
 ffmpeg -i old.png -f rawvideo -pix_fmt rgb24 - | md5sum
